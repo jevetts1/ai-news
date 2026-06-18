@@ -2,7 +2,7 @@
 name = "signal-desk-backend"
 version = "0.1.0"
 description = "Backend services for Signal Desk AI news ingestion and briefing generation."
-readme = "README.md"
+readme = { text = "Backend services for Signal Desk AI news ingestion and briefing generation.", content-type = "text/markdown" }
 requires-python = ">=3.11"
 dependencies = [
     "beautifulsoup4>=4.12.3",
