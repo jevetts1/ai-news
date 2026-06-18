@@ -42,7 +42,60 @@ VITE_SUPABASE_URL
 VITE_SUPABASE_ANON_KEY
 ```
 
-The `AZURE_*` values are for GitHub Actions OIDC login. Create them with an Azure app registration or federated credential for this repository.
+The `AZURE_*` values are for GitHub Actions OIDC login. Create them with an Azure app registration and a federated credential for this repository.
+
+You do not need the older Azure `--sdk-auth` flow or an `AZURE_CREDENTIALS` JSON secret. Some Azure portal pages still show instructions using:
+
+```bash
+az ad sp create-for-rbac --sdk-auth
+```
+
+That client-secret flow works, but these workflows use OIDC instead, so GitHub only needs `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID`.
+
+### GitHub OIDC Federated Credential
+
+The Azure app registration used by `AZURE_CLIENT_ID` must trust this GitHub repo and branch. If GitHub Actions fails with `AADSTS70025` and says the client has no configured federated identity credentials, add one:
+
+```bash
+az ad app federated-credential create \
+  --id "$AZURE_CLIENT_ID" \
+  --parameters '{
+    "name": "github-main",
+    "issuer": "https://token.actions.githubusercontent.com",
+    "subject": "repo:jevetts1/ai-news:ref:refs/heads/main",
+    "audiences": ["api://AzureADTokenExchange"]
+  }'
+```
+
+The `subject` must exactly match the GitHub owner, repo, and branch that runs the workflow.
+
+The same app registration also needs Azure permissions. Give it Contributor on the resource group that contains the Container Apps:
+
+```bash
+az ad sp create --id "$AZURE_CLIENT_ID"
+```
+
+```bash
+az role assignment create \
+  --assignee "$AZURE_CLIENT_ID" \
+  --role Contributor \
+  --scope /subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP
+```
+
+Give it AcrPush on the registry so the workflow can push images:
+
+```bash
+az role assignment create \
+  --assignee "$AZURE_CLIENT_ID" \
+  --role AcrPush \
+  --scope $(az acr show --name "$ACR_NAME" --query id -o tsv)
+```
+
+```bash
+az provider register -n Microsoft.App --wait
+```
+
+If a private value such as `SUPABASE_SEC_KEY` or `LLM_CREDENTIAL_ENCRYPTION_KEY` is exposed in chat, logs, screenshots, or commits, rotate it before production and update the matching GitHub Actions secret.
 
 ## Required GitHub Variables
 
@@ -114,8 +167,7 @@ az containerapp create \
   --image <your-acr-name>.azurecr.io/signal-desk-backend:bootstrap \
   --ingress disabled \
   --min-replicas 1 \
-  --command python \
-  --args "-m" "signal_desk.worker"
+  --command /app/start-worker.sh
 ```
 
 Build and create the frontend container app if you want the frontend on Container Apps:
@@ -138,6 +190,16 @@ az containerapp create \
   --target-port 80 \
   --ingress external \
   --min-replicas 1
+```
+
+## Get URL
+
+```bash
+az containerapp show \
+  --name signal-desk-frontend \
+  --resource-group <your-resource-group> \
+  --query properties.configuration.ingress.fqdn \
+  -o tsv
 ```
 
 ## Automatic Updates

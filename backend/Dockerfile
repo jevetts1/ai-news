@@ -15,10 +15,12 @@ RUN apt-get update \
 
 COPY pyproject.toml ./
 COPY src ./src
+COPY start-worker.sh ./start-worker.sh
 
 RUN python -m pip install --upgrade pip \
     && python -m pip install . \
-    && crawl4ai-setup
+    && crawl4ai-setup \
+    && chmod +x /app/start-worker.sh
 
 EXPOSE 8000
 

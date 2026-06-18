@@ -78,8 +78,8 @@ jobs:
             --name "${{ vars.BACKEND_WORKER_APP_NAME }}" \
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --image "$IMAGE_TAG" \
-            --command python \
-            --args "-m" "signal_desk.worker" \
+            --command /app/start-worker.sh \
+            --args "" \
             --set-env-vars \
               APP_ENV=production \
               SUPABASE_URL=secretref:supabase-url \
