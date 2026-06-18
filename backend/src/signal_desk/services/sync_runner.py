@@ -1,0 +1,321 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+from signal_desk.core.config import Settings
+from signal_desk.models.news import (
+    FeedSyncRequest,
+    FeedSyncResult,
+    HeadlineSyncResult,
+    IngestRequest,
+    IngestResult,
+    UserLlmConfig,
+    UserPreferences,
+)
+from signal_desk.pipelines.ingestion import FeedIngestionPipeline
+from signal_desk.services.llm import LlmClient
+from signal_desk.services.secrets import SecretStore
+from signal_desk.services.summary import SummaryService
+from signal_desk.services.supabase import NewsRepository
+from signal_desk.services.sync_jobs import SyncJobRecord
+
+ProgressCallback = Callable[[dict[str, object]], Awaitable[None]]
+CancelChecker = Callable[[], Awaitable[bool]]
+logger = logging.getLogger(__name__)
+
+
+class SyncJobRunner:
+    def __init__(self, settings: Settings, repository: NewsRepository) -> None:
+        self._settings = settings
+        self._repository = repository
+
+    async def run(self, job: SyncJobRecord) -> None:
+        request = FeedSyncRequest.model_validate(job.request)
+        logger.info("Starting sync job %s mode=%s user_id=%s", job.id, job.mode, job.user_id)
+
+        try:
+            await self._repository.update_sync_job_progress(
+                job.id,
+                {
+                    "status": "running",
+                    "phase": "starting",
+                    "message": "Starting sync.",
+                    "current": 0,
+                    "total": 1,
+                },
+            )
+            sync_result, llm, preferences, provider_label, llm_credential_id = (
+                await self.run_feed_sync(
+                    request,
+                    progress=lambda event: self._repository.update_sync_job_progress(
+                        job.id,
+                        event,
+                    ),
+                    should_cancel=lambda: self._repository.is_sync_job_cancel_requested(job.id),
+                    final_units=2 if job.mode == "headlines" else 0,
+                )
+            )
+
+            result: FeedSyncResult | HeadlineSyncResult = sync_result
+            feed_work_total = max(
+                sync_result.source_count * request.limit_per_source,
+                sync_result.source_count,
+                1,
+            )
+            total_work = feed_work_total + (2 if job.mode == "headlines" else 0)
+            if job.mode == "headlines":
+                result = await self._run_headline_briefing_step(
+                    request,
+                    sync_result,
+                    llm,
+                    preferences,
+                    provider_label,
+                    llm_credential_id,
+                    progress=lambda event: self._repository.update_sync_job_progress(job.id, event),
+                    should_cancel=lambda: self._repository.is_sync_job_cancel_requested(job.id),
+                    progress_start=feed_work_total,
+                    progress_total=total_work,
+                )
+
+            await self._repository.finish_sync_job(
+                job.id,
+                {
+                    "status": "completed",
+                    "phase": "completed",
+                    "message": "Sync complete.",
+                    "current": total_work,
+                    "total": total_work,
+                    "result": result.model_dump(mode="json"),
+                },
+            )
+            logger.info("Completed sync job %s mode=%s", job.id, job.mode)
+        except asyncio.CancelledError:
+            await self._repository.finish_sync_job(
+                job.id,
+                {
+                    "status": "canceled",
+                    "phase": "canceled",
+                    "message": "Sync canceled.",
+                },
+            )
+            logger.info("Canceled sync job %s mode=%s", job.id, job.mode)
+        except Exception as error:  # noqa: BLE001 - async job errors should surface to status
+            await self._repository.finish_sync_job(
+                job.id,
+                {
+                    "status": "failed",
+                    "phase": "failed",
+                    "message": str(error) or "Sync failed.",
+                    "error": str(error) or "Sync failed.",
+                },
+            )
+            logger.exception("Failed sync job %s mode=%s", job.id, job.mode)
+
+    async def run_feed_sync(
+        self,
+        request: FeedSyncRequest,
+        progress: ProgressCallback | None = None,
+        should_cancel: CancelChecker | None = None,
+        final_units: int = 0,
+    ) -> tuple[FeedSyncResult, UserLlmConfig, UserPreferences, str, str | None]:
+        try:
+            secret_store = SecretStore(self._settings.llm_credential_encryption_key)
+        except ValueError as error:
+            raise RuntimeError("LLM credential encryption is not configured") from error
+
+        credential = await self._repository.get_llm_credential(
+            request.user_id,
+            request.provider_label,
+        )
+        if credential is None:
+            raise RuntimeError("Save LLM settings before syncing feeds.")
+
+        try:
+            api_key = secret_store.decrypt(credential.encrypted_api_key)
+        except ValueError as error:
+            raise RuntimeError("Stored LLM credential could not be decrypted.") from error
+
+        sources = await self._repository.list_enabled_feed_sources(request.user_id)
+        preferences = await self._repository.get_user_preferences(request.user_id)
+        llm = UserLlmConfig(
+            base_url=credential.base_url,
+            api_key=api_key,
+            model=credential.model,
+        )
+        pipeline = FeedIngestionPipeline(self._settings, self._repository)
+        results: list[IngestResult] = []
+        failures: list[str] = []
+        feed_units = request.limit_per_source
+        feed_work_total = max(len(sources) * feed_units, len(sources), 1)
+        total_work = feed_work_total + final_units
+        await self._publish(
+            progress,
+            status="running",
+            phase="preparing",
+            message=f"Preparing {len(sources)} enabled feeds.",
+            current=0,
+            total=total_work,
+        )
+
+        for source_index, source in enumerate(sources, start=1):
+            if should_cancel is not None and await should_cancel():
+                raise asyncio.CancelledError
+
+            source_label = source.title or str(source.feed_url)
+            source_base = (source_index - 1) * feed_units
+
+            async def source_progress(
+                event: dict[str, object],
+                base: int = source_base,
+                units: int = feed_units,
+                label: str = source_label,
+            ) -> None:
+                next_event = dict(event)
+                local_current = next_event.get("current")
+                if isinstance(local_current, int | float):
+                    next_event["current"] = base + min(int(local_current), units)
+                else:
+                    next_event["current"] = base
+                next_event["total"] = total_work
+                next_event["source"] = label
+                await self._publish(progress, **next_event)
+
+            await self._publish(
+                progress,
+                status="running",
+                phase="syncing_source",
+                message=f"Syncing feed {source_index} of {len(sources)}: {source_label}",
+                current=source_base,
+                total=total_work,
+                source=source_label,
+            )
+
+            try:
+                results.append(
+                    await pipeline.run(
+                        IngestRequest(
+                            source=source,
+                            llm=llm,
+                            provider_label=credential.provider_label,
+                            llm_credential_id=credential.id,
+                            preferences=preferences,
+                            limit=request.limit_per_source,
+                        ),
+                        progress=source_progress,
+                        should_cancel=should_cancel,
+                    )
+                )
+            except Exception as error:  # noqa: BLE001 - sync should continue source-by-source
+                failures.append(f"{source.feed_url}: {error}")
+            await self._publish(
+                progress,
+                status="running",
+                phase="completed_source",
+                message=f"Finished feed {source_index} of {len(sources)}: {source_label}",
+                current=min(source_index * feed_units, feed_work_total),
+                total=total_work,
+                source=source_label,
+            )
+
+        return (
+            FeedSyncResult(
+                user_id=request.user_id,
+                source_count=len(sources),
+                discovered=sum(result.discovered for result in results),
+                skipped_duplicates=sum(result.skipped_duplicates for result in results),
+                crawled=sum(result.crawled for result in results),
+                parsed=sum(result.parsed for result in results),
+                persisted=sum(result.persisted for result in results),
+                failures=[failure for result in results for failure in result.failures] + failures,
+                sources=results,
+            ),
+            llm,
+            preferences,
+            credential.provider_label,
+            credential.id,
+        )
+
+    async def _run_headline_briefing_step(
+        self,
+        request: FeedSyncRequest,
+        sync_result: FeedSyncResult,
+        llm: UserLlmConfig,
+        preferences: UserPreferences,
+        provider_label: str,
+        llm_credential_id: str | None,
+        progress: ProgressCallback | None = None,
+        should_cancel: CancelChecker | None = None,
+        progress_start: int = 0,
+        progress_total: int = 1,
+    ) -> HeadlineSyncResult:
+        if should_cancel is not None and await should_cancel():
+            raise asyncio.CancelledError
+
+        await self._publish(
+            progress,
+            status="running",
+            phase="loading_articles",
+            message="Loading parsed articles for the briefing.",
+            current=progress_start,
+            total=progress_total,
+        )
+
+        articles = await self._repository.list_recent_parsed_articles(request.user_id)
+
+        if not articles:
+            return HeadlineSyncResult(
+                user_id=request.user_id,
+                feed_sync=sync_result,
+                failures=[*sync_result.failures, "No parsed articles available for briefing."],
+            )
+
+        try:
+            if should_cancel is not None and await should_cancel():
+                raise asyncio.CancelledError
+            await self._publish(
+                progress,
+                status="running",
+                phase="building_briefing",
+                message="Building the daily briefing.",
+                current=min(progress_start + 1, progress_total),
+                total=progress_total,
+            )
+            briefing = await SummaryService().build_daily_briefing(
+                articles,
+                LlmClient(
+                    llm,
+                    usage_recorder=lambda usage: self._repository.record_llm_usage(
+                        user_id=request.user_id,
+                        llm_credential_id=llm_credential_id,
+                        provider_label=provider_label,
+                        base_url=str(llm.base_url),
+                        model=llm.model,
+                        usage=usage,
+                    ),
+                ),
+                preferences,
+            )
+            await self._repository.upsert_daily_briefing(request.user_id, briefing)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - return feed sync plus briefing failure
+            return HeadlineSyncResult(
+                user_id=request.user_id,
+                feed_sync=sync_result,
+                failures=[*sync_result.failures, f"Daily briefing: {error}"],
+            )
+
+        return HeadlineSyncResult(
+            user_id=request.user_id,
+            feed_sync=sync_result,
+            briefing=briefing,
+            failures=sync_result.failures,
+        )
+
+    async def _publish(
+        self,
+        progress: ProgressCallback | None,
+        **event: object,
+    ) -> None:
+        if progress is not None:
+            await progress(event)

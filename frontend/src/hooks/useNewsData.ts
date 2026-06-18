@@ -1,0 +1,329 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { newsApi } from '../services/newsApi';
+import type {
+  Article,
+  DailyBriefing,
+  FeedSyncResult,
+  LlmProviderConfig,
+  LlmProviderInput,
+  NewSourceInput,
+  RssSource,
+  SyncProgressEvent,
+} from '../types/news';
+
+export const useNewsData = (userId: string | null, enabled = true) => {
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [sources, setSources] = useState<RssSource[]>([]);
+  const [dailyBriefing, setDailyBriefing] = useState<DailyBriefing | null>(null);
+  const [llmProviders, setLlmProviders] = useState<LlmProviderConfig[]>([]);
+  const [llmConfig, setLlmConfig] = useState<LlmProviderConfig>({
+    id: '',
+    providerLabel: 'Custom provider',
+    baseUrl: '',
+    modelName: '',
+    apiKeyPreview: '',
+    isActive: false,
+    status: 'not_configured',
+    updatedAt: null,
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSyncingHeadlines, setIsSyncingHeadlines] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<SyncProgressEvent | null>(null);
+  const [lastSyncResult, setLastSyncResult] = useState<FeedSyncResult | null>(null);
+  const [lastSyncMode, setLastSyncMode] = useState<'articles' | 'headlines' | null>(null);
+  const feedSyncAbortController = useRef<AbortController | null>(null);
+  const headlineSyncAbortController = useRef<AbortController | null>(null);
+
+  const isAbortError = (caughtError: unknown) =>
+    caughtError instanceof DOMException && caughtError.name === 'AbortError';
+
+  const refreshNewsData = async () => {
+    const [nextArticles, nextSources, nextLlmConfig, nextLlmProviders, nextDailyBriefing] = await Promise.all([
+      newsApi.getArticles(),
+      newsApi.getSources(),
+      newsApi.getLlmConfig(),
+      newsApi.getLlmProviders(),
+      newsApi.getDailyBriefing(),
+    ]);
+
+    setArticles(nextArticles);
+    setSources(nextSources);
+    setLlmConfig(nextLlmConfig);
+    setLlmProviders(nextLlmProviders);
+    setDailyBriefing(nextDailyBriefing);
+  };
+
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!enabled) {
+      setArticles([]);
+      setSources([]);
+      setDailyBriefing(null);
+      setLlmProviders([]);
+      setLlmConfig({
+        id: '',
+        providerLabel: 'Custom provider',
+        baseUrl: '',
+        modelName: '',
+        apiKeyPreview: '',
+        isActive: false,
+        status: 'not_configured',
+        updatedAt: null,
+      });
+      setIsLoading(false);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    setIsLoading(true);
+
+    Promise.all([
+      newsApi.getArticles(),
+      newsApi.getSources(),
+      newsApi.getLlmConfig(),
+      newsApi.getLlmProviders(),
+      newsApi.getDailyBriefing(),
+    ]).then(([nextArticles, nextSources, nextLlmConfig, nextLlmProviders, nextDailyBriefing]) => {
+      if (!isMounted) {
+        return;
+      }
+
+      setArticles(nextArticles);
+      setSources(nextSources);
+      setLlmConfig(nextLlmConfig);
+      setLlmProviders(nextLlmProviders);
+      setDailyBriefing(nextDailyBriefing);
+      setIsLoading(false);
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [enabled, userId]);
+
+  const unreadCount = useMemo(
+    () => articles.filter((article) => !article.isRead).length,
+    [articles],
+  );
+
+  const addSource = async (input: NewSourceInput) => {
+    const source = await newsApi.addSource(input);
+    setSources((currentSources) => [source, ...currentSources]);
+  };
+
+  const toggleSource = async (sourceId: string) => {
+    setSources(await newsApi.toggleSource(sourceId));
+  };
+
+  const updateSourceCategory = async (sourceId: string, categoryHint: string) => {
+    setSources((currentSources) =>
+      currentSources.map((source) =>
+        source.id === sourceId ? { ...source, categoryHint } : source,
+      ),
+    );
+
+    try {
+      setSources(await newsApi.updateSourceCategory(sourceId, categoryHint));
+    } catch {
+      setSources(await newsApi.getSources());
+    }
+  };
+
+  const setArticleRead = async (articleId: string, isRead: boolean) => {
+    const previousArticles = articles;
+    setArticles((currentArticles) =>
+      currentArticles.map((article) =>
+        article.id === articleId ? { ...article, isRead } : article,
+      ),
+    );
+
+    try {
+      const nextArticles = await newsApi.markArticleRead(articleId, isRead);
+      setArticles(
+        nextArticles.map((article) =>
+          article.id === articleId ? { ...article, isRead } : article,
+        ),
+      );
+    } catch {
+      setArticles(previousArticles);
+    }
+  };
+
+  const saveLlmConfig = async (input: LlmProviderInput) => {
+    const nextConfig = await newsApi.saveLlmConfig(input, userId ?? undefined);
+    setLlmConfig(nextConfig);
+    setLlmProviders((currentProviders) => {
+      const remainingProviders = currentProviders.filter(
+        (provider) => provider.id !== nextConfig.id,
+      );
+      return [
+        nextConfig,
+        ...remainingProviders.map((provider) => ({ ...provider, isActive: false })),
+      ];
+    });
+
+    const refreshedProviders = await newsApi.getLlmProviders();
+    setLlmProviders(refreshedProviders.length > 0 ? refreshedProviders : [nextConfig]);
+  };
+
+  const setActiveLlmProvider = async (providerId: string) => {
+    const nextProviders = await newsApi.setActiveLlmProvider(providerId);
+    const providersById = new Map(nextProviders.map((provider) => [provider.id, provider]));
+    const currentIds = new Set(llmProviders.map((provider) => provider.id));
+    const orderedProviders = [
+      ...llmProviders.map((provider) => providersById.get(provider.id) ?? provider),
+      ...nextProviders.filter((provider) => !currentIds.has(provider.id)),
+    ];
+    setLlmProviders(orderedProviders);
+    setLlmConfig(
+      orderedProviders.find((provider) => provider.isActive) ??
+        nextProviders.find((provider) => provider.isActive) ??
+        (await newsApi.getLlmConfig()),
+    );
+  };
+
+  const syncFeeds = async () => {
+    if (isSyncing) {
+      return;
+    }
+
+    const abortController = new AbortController();
+    feedSyncAbortController.current = abortController;
+    setIsSyncing(true);
+    setSyncError(null);
+    setSyncProgress({
+      jobId: 'starting-feed-sync',
+      mode: 'articles',
+      status: 'running',
+      phase: 'starting',
+      message: 'Starting feed sync.',
+      current: 0,
+      total: 1,
+    });
+
+    try {
+      const result = await newsApi.syncFeeds(
+        userId ?? undefined,
+        abortController.signal,
+        setSyncProgress,
+      );
+      setLastSyncResult(result);
+      setLastSyncMode('articles');
+      await refreshNewsData();
+    } catch (caughtError) {
+      if (isAbortError(caughtError)) {
+        return;
+      }
+
+      const message = caughtError instanceof Error ? caughtError.message : 'Unable to sync feeds.';
+      setSyncError(message);
+    } finally {
+      if (feedSyncAbortController.current === abortController) {
+        feedSyncAbortController.current = null;
+      }
+      setIsSyncing(false);
+    }
+  };
+
+  const cancelFeedSync = () => {
+    feedSyncAbortController.current?.abort();
+    feedSyncAbortController.current = null;
+    setSyncError(null);
+    setSyncProgress((currentProgress) => currentProgress ? {
+      ...currentProgress,
+      status: 'canceling',
+      phase: 'canceling',
+      message: 'Canceling sync.',
+    } : null);
+    setIsSyncing(false);
+  };
+
+  const syncHeadlines = async () => {
+    if (isSyncingHeadlines) {
+      return;
+    }
+
+    const abortController = new AbortController();
+    headlineSyncAbortController.current = abortController;
+    setIsSyncingHeadlines(true);
+    setSyncError(null);
+    setSyncProgress({
+      jobId: 'starting-headline-sync',
+      mode: 'headlines',
+      status: 'running',
+      phase: 'starting',
+      message: 'Starting briefing sync.',
+      current: 0,
+      total: 1,
+    });
+
+    try {
+      const result = await newsApi.syncHeadlines(
+        userId ?? undefined,
+        abortController.signal,
+        setSyncProgress,
+      );
+      setLastSyncResult({
+        ...result.feedSync,
+        failures: result.failures,
+      });
+      setLastSyncMode('headlines');
+      await refreshNewsData();
+    } catch (caughtError) {
+      if (isAbortError(caughtError)) {
+        return;
+      }
+
+      const message = caughtError instanceof Error ? caughtError.message : 'Unable to sync headlines.';
+      setSyncError(message);
+    } finally {
+      if (headlineSyncAbortController.current === abortController) {
+        headlineSyncAbortController.current = null;
+      }
+      setIsSyncingHeadlines(false);
+    }
+  };
+
+  const cancelHeadlineSync = () => {
+    headlineSyncAbortController.current?.abort();
+    headlineSyncAbortController.current = null;
+    setSyncError(null);
+    setSyncProgress((currentProgress) => currentProgress ? {
+      ...currentProgress,
+      status: 'canceling',
+      phase: 'canceling',
+      message: 'Canceling briefing sync.',
+    } : null);
+    setIsSyncingHeadlines(false);
+  };
+
+  return {
+    articles,
+    sources,
+    dailyBriefing,
+    llmConfig,
+    llmProviders,
+    isLoading,
+    isSyncing,
+    isSyncingHeadlines,
+    syncError,
+    syncProgress,
+    lastSyncResult,
+    lastSyncMode,
+    unreadCount,
+    addSource,
+    toggleSource,
+    updateSourceCategory,
+    setArticleRead,
+    saveLlmConfig,
+    setActiveLlmProvider,
+    syncFeeds,
+    cancelFeedSync,
+    syncHeadlines,
+    cancelHeadlineSync,
+  };
+};
