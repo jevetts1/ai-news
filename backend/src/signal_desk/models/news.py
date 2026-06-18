@@ -78,6 +78,14 @@ class LlmCredentialSaveRequest(BaseModel):
     llm: UserLlmConfig
 
 
+class LlmCredentialUpdateRequest(BaseModel):
+    user_id: str
+    provider_label: str = "Custom provider"
+    base_url: HttpUrl
+    model: str = Field(min_length=1)
+    api_key: str | None = None
+
+
 class LlmCredentialResponse(BaseModel):
     id: str | None = None
     user_id: str
@@ -171,6 +179,8 @@ class IngestRequest(BaseModel):
     llm_credential_id: str | None = None
     preferences: UserPreferences = Field(default_factory=UserPreferences)
     limit: int = Field(default=10, ge=1, le=50)
+    crawl_concurrency: int = Field(default=3, ge=1, le=10)
+    parse_concurrency: int = Field(default=2, ge=1, le=10)
 
 
 class IngestResult(BaseModel):

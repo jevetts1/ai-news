@@ -73,6 +73,45 @@ class FakeParser:
         )
 
 
+class TrackingCrawler(FakeCrawler):
+    def __init__(self, delay_seconds: float = 0.01) -> None:
+        super().__init__()
+        self.active = 0
+        self.max_active = 0
+        self._delay_seconds = delay_seconds
+
+    async def crawl(self, entry: RssEntry) -> CrawledArticle:
+        self.active += 1
+        self.max_active = max(self.max_active, self.active)
+        await asyncio.sleep(self._delay_seconds)
+        try:
+            return await super().crawl(entry)
+        finally:
+            self.active -= 1
+
+
+class TrackingParser(FakeParser):
+    def __init__(self, delay_seconds: float = 0.01) -> None:
+        super().__init__()
+        self.active = 0
+        self.max_active = 0
+        self._delay_seconds = delay_seconds
+
+    async def parse(
+        self,
+        article: CrawledArticle,
+        llm_client: object,
+        preferences: object,
+    ) -> ParsedArticle:
+        self.active += 1
+        self.max_active = max(self.max_active, self.active)
+        await asyncio.sleep(self._delay_seconds)
+        try:
+            return await super().parse(article, llm_client, preferences)
+        finally:
+            self.active -= 1
+
+
 class FakeRepository:
     def __init__(self, existing_urls: set[str] | None = None) -> None:
         self._existing_urls = existing_urls or set()
@@ -231,3 +270,26 @@ async def _run_missing_rss_fallback_test() -> None:
     assert parser.parsed_urls == []
     assert len(result.failures) == 1
     assert "RSS fallback content was too short" in result.failures[0]
+
+
+def test_ingestion_processes_articles_with_bounded_concurrency() -> None:
+    asyncio.run(_run_bounded_concurrency_test())
+
+
+async def _run_bounded_concurrency_test() -> None:
+    crawler = TrackingCrawler()
+    parser = TrackingParser()
+    repository = FakeRepository()
+    pipeline = FeedIngestionPipeline(FakeSettings(), repository)  # type: ignore[arg-type]
+    pipeline._rss = FakeRssService(
+        [make_entry(f"https://example.com/story-{index}") for index in range(5)]
+    )
+    pipeline._crawler = crawler  # type: ignore[assignment]
+    pipeline._parser = parser  # type: ignore[assignment]
+    request = make_request().model_copy(update={"crawl_concurrency": 2, "parse_concurrency": 1})
+
+    result = await pipeline.run(request)
+
+    assert result.parsed == 5
+    assert crawler.max_active == 2
+    assert parser.max_active == 1

@@ -6,6 +6,7 @@ import type {
   HeadlineSyncResult,
   LlmProviderConfig,
   LlmProviderInput,
+  LlmProviderUpdateInput,
   LlmProviderStats,
   NewSourceInput,
   RssSource,
@@ -488,6 +489,135 @@ export const newsApi = {
     return [...llmProviders];
   },
 
+  async updateLlmProvider(
+    providerId: string,
+    input: LlmProviderUpdateInput,
+    userId?: string,
+  ): Promise<LlmProviderConfig[]> {
+    if (isSupabaseConfigured) {
+      if (!userId) {
+        throw new Error('Sign in before updating LLM settings.');
+      }
+
+      if (!input.apiKey?.trim()) {
+        try {
+          return await callRpc<LlmProviderConfig[]>('update_llm_provider', {
+            p_credential_id: providerId,
+            p_provider_label: input.providerLabel.trim() || 'Custom provider',
+            p_base_url: input.baseUrl.trim(),
+            p_model: input.modelName.trim(),
+          });
+        } catch {
+          if (!supabase) {
+            throw new Error('Unable to update LLM settings.');
+          }
+
+          const { error } = await supabase
+            .from('user_llm_credentials')
+            .update({
+              provider_label: input.providerLabel.trim() || 'Custom provider',
+              base_url: input.baseUrl.trim(),
+              model: input.modelName.trim(),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', providerId);
+
+          if (error) {
+            throw error;
+          }
+
+          return this.getLlmProviders();
+        }
+      }
+
+      const response = await fetch(`${backendApiUrl}/llm/credentials/${providerId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: userId,
+          provider_label: input.providerLabel.trim() || 'Custom provider',
+          base_url: input.baseUrl.trim(),
+          model: input.modelName.trim(),
+          api_key: input.apiKey?.trim() || null,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          response.status === 404
+            ? 'The backend needs redeploying before API keys can be replaced.'
+            : 'Unable to update LLM settings.',
+        );
+      }
+
+      return this.getLlmProviders();
+    }
+
+    await delay(120);
+    llmProviders = llmProviders.map((provider) =>
+      provider.id === providerId
+        ? normalizeLlmProvider({
+            ...provider,
+            providerLabel: input.providerLabel.trim() || 'Demo provider',
+            baseUrl: input.baseUrl.trim(),
+            modelName: input.modelName.trim(),
+            apiKeyPreview: input.apiKey?.trim() ? createApiKeyPreview(input.apiKey) : provider.apiKeyPreview,
+            updatedAt: new Date().toISOString(),
+          })
+        : provider,
+    );
+    llmConfig = llmProviders.find((provider) => provider.isActive) ?? llmConfig;
+    return [...llmProviders];
+  },
+
+  async deleteLlmProvider(providerId: string, userId?: string): Promise<LlmProviderConfig[]> {
+    if (isSupabaseConfigured) {
+      if (!userId) {
+        throw new Error('Sign in before deleting LLM settings.');
+      }
+
+      try {
+        return await callRpc<LlmProviderConfig[]>('delete_llm_provider', {
+          p_credential_id: providerId,
+        });
+      } catch {
+        if (!supabase) {
+          throw new Error('Unable to delete LLM settings.');
+        }
+
+        const currentProviders = await this.getLlmProviders();
+        const deletedProvider = currentProviders.find((provider) => provider.id === providerId);
+        const { error } = await supabase.from('user_llm_credentials').delete().eq('id', providerId);
+
+        if (error) {
+          throw error;
+        }
+
+        const remainingProviders = await this.getLlmProviders();
+        if (deletedProvider?.isActive && remainingProviders.length > 0) {
+          await callRpc<LlmProviderConfig[]>('set_active_llm_provider', {
+            p_credential_id: remainingProviders[0].id,
+          }).catch(() => undefined);
+          return this.getLlmProviders();
+        }
+
+        return remainingProviders;
+      }
+    }
+
+    await delay(100);
+    const deletedProvider = llmProviders.find((provider) => provider.id === providerId);
+    llmProviders = llmProviders.filter((provider) => provider.id !== providerId);
+    if (deletedProvider?.isActive && llmProviders.length > 0) {
+      llmProviders = llmProviders.map((provider, index) => ({
+        ...provider,
+        isActive: index === 0,
+      }));
+    }
+    llmConfig = llmProviders.find((provider) => provider.isActive) ?? normalizeLlmProvider({});
+    return [...llmProviders];
+  },
+
   async addSource(input: NewSourceInput): Promise<RssSource> {
     if (isSupabaseConfigured) {
       return normalizeSource(await callRpc<RssSource>('upsert_feed_source', {
@@ -569,6 +699,81 @@ export const newsApi = {
     sources = sources.map((source) =>
       source.id === sourceId ? { ...source, categoryHint: categoryHint.trim() } : source,
     );
+    return sources.map((source) => normalizeSource(source));
+  },
+
+  async updateSource(sourceId: string, input: NewSourceInput): Promise<RssSource[]> {
+    if (isSupabaseConfigured) {
+      try {
+        const nextSources = await callRpc<RssSource[]>('update_feed_source', {
+          p_source_id: sourceId,
+          p_title: input.name,
+          p_feed_url: input.url,
+          p_category_hint: input.categoryHint.trim() || null,
+        });
+        return nextSources.map((source) => normalizeSource(source));
+      } catch {
+        if (!supabase) {
+          throw new Error('Unable to update source.');
+        }
+
+        const { error } = await supabase
+          .from('feed_sources')
+          .update({
+            title: input.name,
+            feed_url: input.url,
+            category_hint: input.categoryHint.trim() || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', sourceId);
+
+        if (error) {
+          throw error;
+        }
+
+        return (await callRpc<RssSource[]>('list_feed_sources')).map((source) => normalizeSource(source));
+      }
+    }
+
+    await delay(100);
+    sources = sources.map((source) =>
+      source.id === sourceId
+        ? {
+            ...source,
+            name: input.name,
+            url: input.url,
+            categoryHint: input.categoryHint.trim(),
+            lastSyncedAt: new Date().toISOString(),
+          }
+        : source,
+    );
+    return sources.map((source) => normalizeSource(source));
+  },
+
+  async deleteSource(sourceId: string): Promise<RssSource[]> {
+    if (isSupabaseConfigured) {
+      try {
+        const nextSources = await callRpc<RssSource[]>('delete_feed_source', {
+          p_source_id: sourceId,
+        });
+        return nextSources.map((source) => normalizeSource(source));
+      } catch {
+        if (!supabase) {
+          throw new Error('Unable to delete source.');
+        }
+
+        const { error } = await supabase.from('feed_sources').delete().eq('id', sourceId);
+
+        if (error) {
+          throw error;
+        }
+
+        return (await callRpc<RssSource[]>('list_feed_sources')).map((source) => normalizeSource(source));
+      }
+    }
+
+    await delay(100);
+    sources = sources.filter((source) => source.id !== sourceId);
     return sources.map((source) => normalizeSource(source));
   },
 

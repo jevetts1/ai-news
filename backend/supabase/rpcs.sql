@@ -347,6 +347,46 @@ begin
 end;
 $$;
 
+create or replace function public.update_feed_source(
+  p_source_id uuid,
+  p_title text,
+  p_feed_url text,
+  p_category_hint text default null
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update public.feed_sources
+  set
+    title = nullif(trim(coalesce(p_title, '')), ''),
+    feed_url = trim(p_feed_url),
+    category_hint = nullif(trim(coalesce(p_category_hint, '')), ''),
+    updated_at = now()
+  where id = p_source_id and user_id = auth.uid();
+
+  return public.list_feed_sources();
+end;
+$$;
+
+create or replace function public.delete_feed_source(
+  p_source_id uuid
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  delete from public.feed_sources
+  where id = p_source_id and user_id = auth.uid();
+
+  return public.list_feed_sources();
+end;
+$$;
+
 create or replace function public.list_articles()
 returns jsonb
 language sql
@@ -568,6 +608,75 @@ begin
   update public.user_llm_credentials
   set is_active = true
   where user_id = auth.uid() and id = p_credential_id;
+
+  return public.list_llm_provider_configs();
+end;
+$$;
+
+create or replace function public.update_llm_provider(
+  p_credential_id uuid,
+  p_provider_label text,
+  p_base_url text,
+  p_model text
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated';
+  end if;
+
+  update public.user_llm_credentials
+  set
+    provider_label = nullif(trim(coalesce(p_provider_label, '')), ''),
+    base_url = trim(p_base_url),
+    model = trim(p_model),
+    updated_at = now()
+  where user_id = auth.uid() and id = p_credential_id;
+
+  return public.list_llm_provider_configs();
+end;
+$$;
+
+create or replace function public.delete_llm_provider(
+  p_credential_id uuid
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  deleted_was_active boolean;
+  replacement_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated';
+  end if;
+
+  select is_active into deleted_was_active
+  from public.user_llm_credentials
+  where user_id = auth.uid() and id = p_credential_id;
+
+  delete from public.user_llm_credentials
+  where user_id = auth.uid() and id = p_credential_id;
+
+  if coalesce(deleted_was_active, false) then
+    select id into replacement_id
+    from public.user_llm_credentials
+    where user_id = auth.uid()
+    order by updated_at desc
+    limit 1;
+
+    if replacement_id is not null then
+      update public.user_llm_credentials
+      set is_active = true
+      where user_id = auth.uid() and id = replacement_id;
+    end if;
+  end if;
 
   return public.list_llm_provider_configs();
 end;

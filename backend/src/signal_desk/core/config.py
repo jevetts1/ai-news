@@ -32,6 +32,19 @@ class Settings(BaseSettings):
         default="SignalDeskBot/0.1 (+https://example.com/bot)",
         alias="CRAWLER_USER_AGENT",
     )
+    article_crawl_concurrency: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        alias="ARTICLE_CRAWL_CONCURRENCY",
+    )
+    article_parse_concurrency: int = Field(
+        default=2,
+        ge=1,
+        le=10,
+        alias="ARTICLE_PARSE_CONCURRENCY",
+    )
+    feed_sync_concurrency: int = Field(default=2, ge=1, le=10, alias="FEED_SYNC_CONCURRENCY")
     llm_credential_encryption_key: str = Field(default="", alias="LLM_CREDENTIAL_ENCRYPTION_KEY")
 
     @property

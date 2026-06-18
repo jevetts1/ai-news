@@ -7,9 +7,18 @@ import {
   KeyRound,
   LockKeyhole,
   MousePointer2,
+  Pencil,
+  Save,
   Server,
+  Trash2,
+  X,
 } from 'lucide-react';
-import type { LlmProviderConfig, LlmProviderInput, LlmProviderStats } from '../../types/news';
+import type {
+  LlmProviderConfig,
+  LlmProviderInput,
+  LlmProviderStats,
+  LlmProviderUpdateInput,
+} from '../../types/news';
 import { formatSyncTime } from '../../utils/formatters';
 
 interface LlmManagementProps {
@@ -17,6 +26,8 @@ interface LlmManagementProps {
   providers: LlmProviderConfig[];
   onSave: (input: LlmProviderInput) => Promise<void>;
   onSetActive: (providerId: string) => Promise<void>;
+  onUpdate: (providerId: string, input: LlmProviderUpdateInput) => Promise<void>;
+  onDelete: (providerId: string) => Promise<void>;
 }
 
 const emptyStats: LlmProviderStats = {
@@ -34,7 +45,7 @@ const emptyStats: LlmProviderStats = {
 
 const formatNumber = (value: number) => new Intl.NumberFormat().format(value);
 
-export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmManagementProps) => {
+export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate, onDelete }: LlmManagementProps) => {
   const [providerLabel, setProviderLabel] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [modelName, setModelName] = useState('');
@@ -42,6 +53,14 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmMan
   const [showApiKey, setShowApiKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState(config.id);
+  const [isEditingProvider, setIsEditingProvider] = useState(false);
+  const [editProviderLabel, setEditProviderLabel] = useState('');
+  const [editBaseUrl, setEditBaseUrl] = useState('');
+  const [editModelName, setEditModelName] = useState('');
+  const [editApiKey, setEditApiKey] = useState('');
+  const [showEditApiKey, setShowEditApiKey] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const selectedProvider =
     providers.find((provider) => provider.id === selectedProviderId) ??
     providers.find((provider) => provider.isActive) ??
@@ -56,6 +75,16 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmMan
     setSelectedProviderId(config.id);
   }, [config.id]);
 
+  useEffect(() => {
+    if (!isEditingProvider) {
+      setEditProviderLabel(selectedProvider.providerLabel);
+      setEditBaseUrl(selectedProvider.baseUrl);
+      setEditModelName(selectedProvider.modelName);
+      setEditApiKey('');
+      setShowEditApiKey(false);
+    }
+  }, [isEditingProvider, selectedProvider.baseUrl, selectedProvider.modelName, selectedProvider.providerLabel]);
+
   const canSave = useMemo(
     () =>
       providerLabel.trim().length > 0 &&
@@ -63,6 +92,14 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmMan
       modelName.trim().length > 0 &&
       apiKey.trim().length > 0,
     [apiKey, baseUrl, modelName, providerLabel],
+  );
+  const canUpdate = useMemo(
+    () =>
+      selectedProvider.status === 'configured' &&
+      editProviderLabel.trim().length > 0 &&
+      editBaseUrl.trim().length > 0 &&
+      editModelName.trim().length > 0,
+    [editBaseUrl, editModelName, editProviderLabel, selectedProvider.status],
   );
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -80,6 +117,47 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmMan
     setApiKey('');
     setShowApiKey(false);
     setIsSaving(false);
+  };
+
+  const handleUpdate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!canUpdate || !selectedProvider.id) {
+      return;
+    }
+
+    setIsUpdating(true);
+    try {
+      await onUpdate(selectedProvider.id, {
+        providerLabel: editProviderLabel,
+        baseUrl: editBaseUrl,
+        modelName: editModelName,
+        apiKey: editApiKey.trim() || undefined,
+      });
+      setIsEditingProvider(false);
+      setEditApiKey('');
+      setShowEditApiKey(false);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!selectedProvider.id) {
+      return;
+    }
+
+    if (!window.confirm(`Delete ${selectedProvider.providerLabel}? Syncing will use another saved model if one exists.`)) {
+      return;
+    }
+
+    setIsDeleting(true);
+    try {
+      await onDelete(selectedProvider.id);
+      setIsEditingProvider(false);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -204,18 +282,102 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive }: LlmMan
               <h2>{selectedProvider.providerLabel || 'No provider selected'}</h2>
               <p>{selectedProvider.modelName || 'No model selected'}</p>
             </div>
-            {selectedProvider.status === 'configured' && !selectedProvider.isActive ? (
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={() => onSetActive(selectedProvider.id)}
-                disabled={!selectedProvider.id}
-              >
-                <MousePointer2 size={16} aria-hidden="true" />
-                Set active
-              </button>
+            {selectedProvider.status === 'configured' ? (
+              <div className="llm-detail__actions">
+                {!selectedProvider.isActive ? (
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() => onSetActive(selectedProvider.id)}
+                    disabled={!selectedProvider.id}
+                  >
+                    <MousePointer2 size={16} aria-hidden="true" />
+                    Set active
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setIsEditingProvider((current) => !current)}
+                  disabled={!selectedProvider.id}
+                  aria-label={isEditingProvider ? 'Cancel editing model' : 'Edit model'}
+                  title={isEditingProvider ? 'Cancel editing model' : 'Edit model'}
+                >
+                  {isEditingProvider ? <X size={17} aria-hidden="true" /> : <Pencil size={17} aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className="icon-button icon-button--danger"
+                  onClick={handleDelete}
+                  disabled={!selectedProvider.id || isDeleting}
+                  aria-label="Delete model"
+                  title="Delete model"
+                >
+                  <Trash2 size={17} aria-hidden="true" />
+                </button>
+              </div>
             ) : null}
           </div>
+
+          {isEditingProvider ? (
+            <form className="llm-edit-form" onSubmit={handleUpdate}>
+              <label>
+                Provider label
+                <input
+                  value={editProviderLabel}
+                  onChange={(event) => setEditProviderLabel(event.target.value)}
+                />
+              </label>
+              <label>
+                Endpoint base URL
+                <input
+                  value={editBaseUrl}
+                  onChange={(event) => setEditBaseUrl(event.target.value)}
+                  type="url"
+                />
+              </label>
+              <label>
+                Model name
+                <input
+                  value={editModelName}
+                  onChange={(event) => setEditModelName(event.target.value)}
+                />
+              </label>
+              <label>
+                Replace API key
+                <div className="secret-field">
+                  <LockKeyhole size={17} aria-hidden="true" />
+                  <input
+                    value={editApiKey}
+                    onChange={(event) => setEditApiKey(event.target.value)}
+                    placeholder="Leave blank to keep saved key"
+                    type={showEditApiKey ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    spellCheck="false"
+                  />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setShowEditApiKey((current) => !current)}
+                    aria-label={showEditApiKey ? 'Hide replacement API key' : 'Show replacement API key'}
+                    title={showEditApiKey ? 'Hide replacement API key' : 'Show replacement API key'}
+                  >
+                    {showEditApiKey ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                  </button>
+                </div>
+              </label>
+              <div className="llm-edit-form__actions">
+                <button type="submit" className="primary-button" disabled={!canUpdate || isUpdating}>
+                  <Save size={16} aria-hidden="true" />
+                  {isUpdating ? 'Saving model' : 'Save model'}
+                </button>
+                <button type="button" className="ghost-button" onClick={() => setIsEditingProvider(false)}>
+                  <X size={16} aria-hidden="true" />
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : null}
 
           <div className="llm-stat-grid">
             <div><span>Input tokens</span><strong>{formatNumber(stats.inputTokens)}</strong></div>

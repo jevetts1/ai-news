@@ -1,9 +1,16 @@
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
 from signal_desk.core.config import Settings
-from signal_desk.models.news import CrawledArticle, IngestRequest, IngestResult, RssEntry
+from signal_desk.models.news import (
+    CrawledArticle,
+    IngestRequest,
+    IngestResult,
+    ParsedArticle,
+    RssEntry,
+)
 from signal_desk.services.crawler import ArticleCrawler
 from signal_desk.services.llm import LlmClient
 from signal_desk.services.parser import ArticleParser
@@ -14,12 +21,31 @@ ProgressCallback = Callable[[dict[str, object]], Awaitable[None]]
 CancelChecker = Callable[[], Awaitable[bool]]
 
 
+@dataclass
+class _IngestionCounters:
+    crawled: int = 0
+    parsed: int = 0
+    persisted: int = 0
+    skipped_duplicates: int = 0
+    completed_units: int = 0
+    parsed_articles: list[ParsedArticle] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
+
+
 class FeedIngestionPipeline:
-    def __init__(self, settings: Settings, repository: NewsRepository | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        repository: NewsRepository | None = None,
+        crawl_semaphore: asyncio.Semaphore | None = None,
+        parse_semaphore: asyncio.Semaphore | None = None,
+    ) -> None:
         self._rss = RssService()
         self._crawler = ArticleCrawler(settings)
         self._parser = ArticleParser()
         self._repository = repository
+        self._crawl_semaphore = crawl_semaphore
+        self._parse_semaphore = parse_semaphore
 
     async def run(
         self,
@@ -41,26 +67,47 @@ class FeedIngestionPipeline:
             request.llm,
             usage_recorder=self._usage_recorder(request),
         )
-        parsed_articles = []
-        failures = []
         skipped_duplicates = 0
-        crawled = 0
-        persisted = 0
         entries_to_crawl = await self._entries_not_already_processed(
             request.source.user_id,
             entries,
         )
         skipped_duplicates += len(entries) - len(entries_to_crawl)
         seen_processed_urls: set[str] = set()
+        seen_processed_urls_lock = asyncio.Lock()
+        counters = _IngestionCounters(skipped_duplicates=skipped_duplicates)
+        counters_lock = asyncio.Lock()
+        crawl_semaphore = self._crawl_semaphore or asyncio.Semaphore(request.crawl_concurrency)
+        parse_semaphore = self._parse_semaphore or asyncio.Semaphore(request.parse_concurrency)
+        total_units = max(len(entries_to_crawl) * 2, 1)
         await self._publish(
             progress,
             phase="deduped_feed",
             message=f"Found {len(entries_to_crawl)} new candidate articles",
             current=0,
-            total=len(entries_to_crawl),
+            total=total_units,
         )
 
-        for index, entry in enumerate(entries_to_crawl, start=1):
+        async def advance_progress(
+            *,
+            phase: str,
+            message: str,
+            units: int = 1,
+        ) -> None:
+            async with counters_lock:
+                counters.completed_units += units
+                current = min(counters.completed_units, total_units)
+
+            await self._publish(
+                progress,
+                phase=phase,
+                message=message,
+                current=current,
+                total=total_units,
+            )
+
+        async def process_entry(index: int, entry: RssEntry) -> None:
+            completed_article_units = 0
             if should_cancel is not None and await should_cancel():
                 raise asyncio.CancelledError
 
@@ -69,42 +116,77 @@ class FeedIngestionPipeline:
                     progress,
                     phase="crawling_article",
                     message=f"Crawling article {index} of {len(entries_to_crawl)}",
-                    current=index - 1,
-                    total=len(entries_to_crawl),
+                    current=counters.completed_units,
+                    total=total_units,
                 )
                 try:
-                    article = await self._crawler.crawl(entry)
-                    crawled += 1
+                    async with crawl_semaphore:
+                        article = await self._crawler.crawl(entry)
+                    async with counters_lock:
+                        counters.crawled += 1
                 except Exception as crawl_error:  # noqa: BLE001 - fallback is intentionally broad
                     article = self._article_from_rss_entry(entry, crawl_error)
                     await self._publish(
                         progress,
                         phase="rss_fallback",
                         message=f"Using RSS content for article {index} of {len(entries_to_crawl)}",
-                        current=index - 1,
-                        total=len(entries_to_crawl),
+                        current=counters.completed_units,
+                        total=total_units,
                     )
+                await advance_progress(
+                    phase="article_crawled",
+                    message=f"Crawled article {index} of {len(entries_to_crawl)}",
+                )
+                completed_article_units += 1
 
                 if await self._already_processed_after_crawl(request.source.user_id, article):
-                    skipped_duplicates += 1
-                    seen_processed_urls.add(self._dedupe_key(article.canonical_url or article.url))
-                    continue
+                    async with seen_processed_urls_lock:
+                        seen_processed_urls.add(
+                            self._dedupe_key(article.canonical_url or article.url)
+                        )
+                    async with counters_lock:
+                        counters.skipped_duplicates += 1
+                    await advance_progress(
+                        phase="skipped_duplicate",
+                        message=f"Skipped duplicate article {index} of {len(entries_to_crawl)}",
+                    )
+                    completed_article_units += 1
+                    return
 
                 article_key = self._dedupe_key(article.canonical_url or article.url)
-                if article_key in seen_processed_urls:
-                    skipped_duplicates += 1
-                    continue
+                async with seen_processed_urls_lock:
+                    if article_key in seen_processed_urls:
+                        should_skip = True
+                    else:
+                        seen_processed_urls.add(article_key)
+                        should_skip = False
 
-                seen_processed_urls.add(article_key)
+                if should_skip:
+                    async with counters_lock:
+                        counters.skipped_duplicates += 1
+                    await advance_progress(
+                        phase="skipped_duplicate",
+                        message=f"Skipped duplicate article {index} of {len(entries_to_crawl)}",
+                    )
+                    completed_article_units += 1
+                    return
+
                 await self._publish(
                     progress,
                     phase="parsing_article",
                     message=f"Parsing article {index} of {len(entries_to_crawl)}",
-                    current=index - 1,
-                    total=len(entries_to_crawl),
+                    current=counters.completed_units,
+                    total=total_units,
                 )
-                parsed_article = await self._parser.parse(article, llm_client, request.preferences)
-                parsed_articles.append(parsed_article)
+                async with parse_semaphore:
+                    parsed_article = await self._parser.parse(
+                        article,
+                        llm_client,
+                        request.preferences,
+                    )
+                async with counters_lock:
+                    counters.parsed += 1
+                    counters.parsed_articles.append(parsed_article)
                 if self._repository:
                     await self._repository.upsert_parsed_article(
                         request.source.user_id,
@@ -112,27 +194,39 @@ class FeedIngestionPipeline:
                         source_id=saved_source.get("id") if saved_source else request.source.id,
                         published_at=entry.published_at,
                     )
-                    persisted += 1
-                await self._publish(
-                    progress,
+                    async with counters_lock:
+                        counters.persisted += 1
+                await advance_progress(
                     phase="saved_article",
                     message=f"Saved article {index} of {len(entries_to_crawl)}",
-                    current=index,
-                    total=len(entries_to_crawl),
                 )
+                completed_article_units += 1
             except Exception as error:  # noqa: BLE001 - pipeline needs per-entry isolation
-                failures.append(f"{entry.link}: {error}")
+                async with counters_lock:
+                    counters.failures.append(f"{entry.link}: {error}")
+                    remaining_units = max(2 - completed_article_units, 0)
+                if remaining_units == 0:
+                    return
+                await advance_progress(
+                    phase="failed_article",
+                    message=f"Failed article {index} of {len(entries_to_crawl)}",
+                    units=remaining_units,
+                )
                 await asyncio.sleep(0)
+
+        await asyncio.gather(
+            *(process_entry(index, entry) for index, entry in enumerate(entries_to_crawl, start=1))
+        )
 
         return IngestResult(
             source_url=request.source.feed_url,
             discovered=len(entries),
-            skipped_duplicates=skipped_duplicates,
-            crawled=crawled,
-            parsed=len(parsed_articles),
-            persisted=persisted,
-            failures=failures,
-            articles=parsed_articles,
+            skipped_duplicates=counters.skipped_duplicates,
+            crawled=counters.crawled,
+            parsed=counters.parsed,
+            persisted=counters.persisted,
+            failures=counters.failures,
+            articles=counters.parsed_articles,
         )
 
     async def _publish(

@@ -1,6 +1,7 @@
 import { FormEvent, KeyboardEvent, useMemo, useState } from 'react';
-import { Check, Plus, Radio } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { MINIMUM_INTERESTS, defaultNewsInterests } from '../../data/defaultInterests';
+import { BrandMark } from '../ui/BrandMark';
 
 interface InterestOnboardingProps {
   error: string | null;
@@ -73,7 +74,7 @@ export const InterestOnboarding = ({ error, onSave }: InterestOnboardingProps) =
       <form className="interest-panel" onSubmit={handleSubmit}>
         <header className="interest-panel__header">
           <div className="brand__icon">
-            <Radio size={24} aria-hidden="true" />
+            <BrandMark />
           </div>
           <span className="eyebrow">Personalize your feed</span>
           <h1>Choose the news you want scored first</h1>

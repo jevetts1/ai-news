@@ -302,6 +302,86 @@ class NewsRepository:
             is_active=bool(saved.get("is_active", True)),
         )
 
+    async def update_llm_credential(
+        self,
+        credential_id: str,
+        user_id: str,
+        provider_label: str,
+        base_url: str,
+        model: str,
+        encrypted_api_key: str | None = None,
+        masked_api_key: str | None = None,
+    ) -> LlmCredentialResponse | None:
+        payload: dict[str, Any] = {
+            "provider_label": provider_label,
+            "base_url": base_url,
+            "model": model,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        if encrypted_api_key is not None and masked_api_key is not None:
+            payload["encrypted_api_key"] = encrypted_api_key
+            payload["masked_api_key"] = masked_api_key
+
+        result = (
+            self._supabase.service_client.table("user_llm_credentials")
+            .update(payload)
+            .eq("id", credential_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+        if not result.data:
+            return None
+
+        saved = result.data[0]
+        return LlmCredentialResponse(
+            id=saved.get("id"),
+            user_id=saved["user_id"],
+            provider_label=saved["provider_label"],
+            base_url=saved["base_url"],
+            model=saved["model"],
+            masked_api_key=saved["masked_api_key"],
+            is_active=bool(saved.get("is_active", False)),
+        )
+
+    async def delete_llm_credential(self, credential_id: str, user_id: str) -> bool:
+        current = (
+            self._supabase.service_client.table("user_llm_credentials")
+            .select("id,is_active")
+            .eq("id", credential_id)
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if not current.data:
+            return False
+
+        was_active = bool(current.data[0].get("is_active"))
+        result = (
+            self._supabase.service_client.table("user_llm_credentials")
+            .delete()
+            .eq("id", credential_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+        if not result.data:
+            return False
+
+        if was_active:
+            next_credential = (
+                self._supabase.service_client.table("user_llm_credentials")
+                .select("id")
+                .eq("user_id", user_id)
+                .order("updated_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if next_credential.data:
+                self._supabase.service_client.table("user_llm_credentials").update(
+                    {"is_active": True}
+                ).eq("id", next_credential.data[0]["id"]).eq("user_id", user_id).execute()
+
+        return True
+
     async def record_llm_usage(
         self,
         user_id: str,

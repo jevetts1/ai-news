@@ -79,6 +79,13 @@ export interface LlmProviderInput {
   apiKey: string;
 }
 
+export interface LlmProviderUpdateInput {
+  providerLabel: string;
+  baseUrl: string;
+  modelName: string;
+  apiKey?: string;
+}
+
 export interface LlmProviderStats {
   totalRequests: number;
   successfulRequests: number;

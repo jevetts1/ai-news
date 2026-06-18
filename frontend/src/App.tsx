@@ -24,6 +24,7 @@ type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'customization' | 'l
 export const App = () => {
   const [activeView, setActiveView] = useState<View>('headlines');
   const [isSyncSummaryDismissed, setIsSyncSummaryDismissed] = useState(false);
+  const [hasUnsavedCustomization, setHasUnsavedCustomization] = useState(false);
   const { user, status, error, notice, signIn, signUp, signOut } = useAuth();
   const isAuthenticated = status === 'authenticated' && user !== null;
   const {
@@ -46,13 +47,16 @@ export const App = () => {
     syncProgress,
     lastSyncResult,
     lastSyncMode,
-    unreadCount,
     addSource,
     toggleSource,
     updateSourceCategory,
+    updateSource,
+    deleteSource,
     setArticleRead,
     saveLlmConfig,
     setActiveLlmProvider,
+    updateLlmProvider,
+    deleteLlmProvider,
     syncFeeds,
     cancelFeedSync,
     syncHeadlines,
@@ -83,6 +87,12 @@ export const App = () => {
     () => [...todaysArticles].sort(byImpact).slice(0, 6),
     [todaysArticles],
   );
+  const todaysUnreadCount = useMemo(
+    () => todaysArticles.filter((article) => !article.isRead).length,
+    [todaysArticles],
+  );
+  const needsSources = sources.length === 0;
+  const needsLlm = llmProviders.length === 0 && llmConfig.status !== 'configured';
   const sourceCategoryOptions = useMemo(
     () => [...(interestProfile?.sourceCategories ?? [])].sort((first, second) => first.localeCompare(second)),
     [interestProfile],
@@ -119,6 +129,29 @@ export const App = () => {
   useEffect(() => {
     setIsSyncSummaryDismissed(false);
   }, [lastSyncResult, syncError]);
+
+  const confirmDiscardCustomization = () =>
+    !hasUnsavedCustomization || window.confirm('Discard unsaved customization changes?');
+
+  const handleViewChange = (view: View) => {
+    if (view === activeView) {
+      return;
+    }
+
+    if (!confirmDiscardCustomization()) {
+      return;
+    }
+
+    setActiveView(view);
+  };
+
+  const handleSignOut = () => {
+    if (!confirmDiscardCustomization()) {
+      return;
+    }
+
+    signOut();
+  };
 
   const syncStatus = syncSummary && !isSyncSummaryDismissed ? (
     <div className="sync-status" data-state={syncError ? 'error' : 'ok'}>
@@ -283,6 +316,8 @@ export const App = () => {
               sourceCategories={sourceCategoryOptions}
               onToggleSource={toggleSource}
               onCategoryChange={updateSourceCategory}
+              onUpdateSource={updateSource}
+              onDeleteSource={deleteSource}
             />
           </div>
         </>
@@ -297,7 +332,12 @@ export const App = () => {
             title="Tune themes, categories, and user context"
             description="Edit the themes used for scoring, manage source categories, and update the summary the parser uses for relevance."
           />
-          <CustomizationPage profile={interestProfile} error={interestsError} onSave={saveInterests} />
+          <CustomizationPage
+            profile={interestProfile}
+            error={interestsError}
+            onSave={saveInterests}
+            onDirtyChange={setHasUnsavedCustomization}
+          />
         </>
       );
     }
@@ -314,6 +354,8 @@ export const App = () => {
           providers={llmProviders}
           onSave={saveLlmConfig}
           onSetActive={setActiveLlmProvider}
+          onUpdate={updateLlmProvider}
+          onDelete={deleteLlmProvider}
         />
       </>
     );
@@ -338,10 +380,12 @@ export const App = () => {
   return (
     <AppShell
       activeView={activeView}
-      unreadCount={unreadCount}
+      unreadCount={todaysUnreadCount}
+      needsSources={needsSources}
+      needsLlm={needsLlm}
       user={user}
-      onViewChange={setActiveView}
-      onSignOut={signOut}
+      onViewChange={handleViewChange}
+      onSignOut={handleSignOut}
     >
       {renderView()}
     </AppShell>

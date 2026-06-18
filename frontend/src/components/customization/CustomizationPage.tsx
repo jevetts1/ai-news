@@ -1,5 +1,5 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Plus, Trash2 } from 'lucide-react';
 import { MINIMUM_INTERESTS, defaultNewsInterests } from '../../data/defaultInterests';
 import type { UserInterestProfile } from '../../types/preferences';
 
@@ -7,6 +7,7 @@ interface CustomizationPageProps {
   profile: UserInterestProfile;
   error: string | null;
   onSave: (themes: string[], summary: string, sourceCategories: string[]) => Promise<void>;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 const normalizeLabel = (label: string) =>
@@ -22,7 +23,10 @@ const addUnique = (items: string[], item: string) => {
   return [...items, normalized];
 };
 
-export const CustomizationPage = ({ profile, error, onSave }: CustomizationPageProps) => {
+const arraysMatch = (first: string[], second: string[]) =>
+  first.length === second.length && first.every((item, index) => item === second[index]);
+
+export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: CustomizationPageProps) => {
   const [themes, setThemes] = useState(profile.interests);
   const [sourceCategories, setSourceCategories] = useState(profile.sourceCategories);
   const [summary, setSummary] = useState(profile.interestSummary);
@@ -40,7 +44,35 @@ export const CustomizationPage = ({ profile, error, onSave }: CustomizationPageP
     () => themes.filter((theme) => !defaultNewsInterests.includes(theme)),
     [themes],
   );
+  const hasUnsavedChanges = useMemo(
+    () =>
+      summary !== profile.interestSummary ||
+      !arraysMatch(themes, profile.interests) ||
+      !arraysMatch(sourceCategories, profile.sourceCategories),
+    [profile, sourceCategories, summary, themes],
+  );
   const canSave = themes.length >= MINIMUM_INTERESTS;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+
+    return () => onDirtyChange?.(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      return undefined;
+    }
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   const toggleTheme = (theme: string) => {
     setThemes((currentThemes) =>
@@ -75,12 +107,30 @@ export const CustomizationPage = ({ profile, error, onSave }: CustomizationPageP
     }
 
     setIsSaving(true);
-    await onSave(themes, summary, sourceCategories);
-    setIsSaving(false);
+    try {
+      await onSave(themes, summary, sourceCategories);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
     <form className="customization-layout" onSubmit={handleSubmit}>
+      <header className="customization-actions customization-actions--top customization-panel--wide">
+        <div>
+          <span>{themes.length} themes selected</span>
+          {hasUnsavedChanges ? (
+            <p className="customization-warning" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              Unsaved changes
+            </p>
+          ) : null}
+        </div>
+        <button type="submit" className="primary-button" disabled={!canSave || isSaving}>
+          {isSaving ? 'Saving' : 'Save preferences'}
+        </button>
+      </header>
+
       <section className="customization-panel" aria-label="Theme preferences">
         <div className="customization-panel__header">
           <span className="eyebrow">Themes</span>
@@ -193,13 +243,6 @@ export const CustomizationPage = ({ profile, error, onSave }: CustomizationPageP
       </section>
 
       {error ? <div className="auth-error customization-panel--wide">{error}</div> : null}
-
-      <footer className="customization-actions customization-panel--wide">
-        <span>{themes.length} themes selected</span>
-        <button type="submit" className="primary-button" disabled={!canSave || isSaving}>
-          {isSaving ? 'Saving' : 'Save preferences'}
-        </button>
-      </footer>
     </form>
   );
 };

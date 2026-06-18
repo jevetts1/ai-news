@@ -142,12 +142,23 @@ class SyncJobRunner:
             api_key=api_key,
             model=credential.model,
         )
-        pipeline = FeedIngestionPipeline(self._settings, self._repository)
-        results: list[IngestResult] = []
+        crawl_semaphore = asyncio.Semaphore(self._settings.article_crawl_concurrency)
+        parse_semaphore = asyncio.Semaphore(self._settings.article_parse_concurrency)
+        source_semaphore = asyncio.Semaphore(self._settings.feed_sync_concurrency)
+        pipeline = FeedIngestionPipeline(
+            self._settings,
+            self._repository,
+            crawl_semaphore=crawl_semaphore,
+            parse_semaphore=parse_semaphore,
+        )
+        results_by_source: list[IngestResult | None] = [None] * len(sources)
         failures: list[str] = []
-        feed_units = request.limit_per_source
+        feed_units = request.limit_per_source * 2
         feed_work_total = max(len(sources) * feed_units, len(sources), 1)
         total_work = feed_work_total + final_units
+        completed_feed_work = 0
+        progress_lock = asyncio.Lock()
+        result_lock = asyncio.Lock()
         await self._publish(
             progress,
             status="running",
@@ -157,42 +168,52 @@ class SyncJobRunner:
             total=total_work,
         )
 
-        for source_index, source in enumerate(sources, start=1):
+        async def process_source(source_index: int, source) -> None:
+            nonlocal completed_feed_work
+
             if should_cancel is not None and await should_cancel():
                 raise asyncio.CancelledError
 
             source_label = source.title or str(source.feed_url)
-            source_base = (source_index - 1) * feed_units
+            completed_source_work = 0
 
             async def source_progress(
                 event: dict[str, object],
-                base: int = source_base,
-                units: int = feed_units,
                 label: str = source_label,
+                units: int = feed_units,
             ) -> None:
+                nonlocal completed_feed_work, completed_source_work
+
                 next_event = dict(event)
                 local_current = next_event.get("current")
                 if isinstance(local_current, int | float):
-                    next_event["current"] = base + min(int(local_current), units)
+                    bounded_current = min(int(local_current), units)
                 else:
-                    next_event["current"] = base
-                next_event["total"] = total_work
-                next_event["source"] = label
+                    bounded_current = completed_source_work
+
+                async with progress_lock:
+                    delta = max(bounded_current - completed_source_work, 0)
+                    completed_source_work = max(completed_source_work, bounded_current)
+                    completed_feed_work = min(completed_feed_work + delta, feed_work_total)
+                    next_event["current"] = completed_feed_work
+                    next_event["total"] = total_work
+                    next_event["source"] = label
+
                 await self._publish(progress, **next_event)
 
-            await self._publish(
-                progress,
-                status="running",
-                phase="syncing_source",
-                message=f"Syncing feed {source_index} of {len(sources)}: {source_label}",
-                current=source_base,
-                total=total_work,
-                source=source_label,
-            )
+            async with source_semaphore:
+                await self._publish(
+                    progress,
+                    status="running",
+                    phase="syncing_source",
+                    message=f"Syncing feed {source_index} of {len(sources)}: {source_label}",
+                    current=completed_feed_work,
+                    total=total_work,
+                    source=source_label,
+                )
 
-            try:
-                results.append(
-                    await pipeline.run(
+                try:
+                    result = await pipeline.run(
                         IngestRequest(
                             source=source,
                             llm=llm,
@@ -200,22 +221,45 @@ class SyncJobRunner:
                             llm_credential_id=credential.id,
                             preferences=preferences,
                             limit=request.limit_per_source,
+                            crawl_concurrency=self._settings.article_crawl_concurrency,
+                            parse_concurrency=self._settings.article_parse_concurrency,
                         ),
                         progress=source_progress,
                         should_cancel=should_cancel,
                     )
+                    async with result_lock:
+                        results_by_source[source_index - 1] = result
+                except Exception as error:  # noqa: BLE001 - sync should continue source-by-source
+                    async with result_lock:
+                        failures.append(f"{source.feed_url}: {error}")
+
+                async with progress_lock:
+                    remaining_source_work = max(feed_units - completed_source_work, 0)
+                    completed_source_work = feed_units
+                    completed_feed_work = min(
+                        completed_feed_work + remaining_source_work,
+                        feed_work_total,
+                    )
+                    current = completed_feed_work
+
+                await self._publish(
+                    progress,
+                    status="running",
+                    phase="completed_source",
+                    message=f"Finished feed {source_index} of {len(sources)}: {source_label}",
+                    current=current,
+                    total=total_work,
+                    source=source_label,
                 )
-            except Exception as error:  # noqa: BLE001 - sync should continue source-by-source
-                failures.append(f"{source.feed_url}: {error}")
-            await self._publish(
-                progress,
-                status="running",
-                phase="completed_source",
-                message=f"Finished feed {source_index} of {len(sources)}: {source_label}",
-                current=min(source_index * feed_units, feed_work_total),
-                total=total_work,
-                source=source_label,
+
+        await asyncio.gather(
+            *(
+                process_source(source_index, source)
+                for source_index, source in enumerate(sources, 1)
             )
+        )
+
+        results = [result for result in results_by_source if result is not None]
 
         return (
             FeedSyncResult(

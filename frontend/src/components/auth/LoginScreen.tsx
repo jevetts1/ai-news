@@ -1,6 +1,7 @@
 import { FormEvent, useState } from 'react';
-import { KeyRound, LogIn, Mail, Radio, UserPlus } from 'lucide-react';
+import { KeyRound, LogIn, Mail, UserPlus } from 'lucide-react';
 import type { LoginCredentials } from '../../types/auth';
+import { BrandMark } from '../ui/BrandMark';
 
 type AuthMode = 'sign-in' | 'sign-up';
 
@@ -30,7 +31,7 @@ export const LoginScreen = ({ error, notice, onSignIn, onSignUp }: LoginScreenPr
       <section className="auth-panel" aria-label={isSignUp ? 'Sign up' : 'Sign in'}>
         <div className="auth-panel__intro">
           <div className="brand__icon">
-            <Radio size={24} aria-hidden="true" />
+            <BrandMark />
           </div>
           <span className="eyebrow">Signal Desk</span>
           <h1>{isSignUp ? 'Create your news workspace' : 'Sign in to your news workspace'}</h1>

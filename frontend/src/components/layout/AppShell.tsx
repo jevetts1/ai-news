@@ -1,24 +1,36 @@
-import { Archive, Bot, Flame, LogOut, Newspaper, Radio, Settings2, SlidersHorizontal, UserCircle } from 'lucide-react';
+import { Archive, Bot, Flame, LogOut, Newspaper, Settings2, SlidersHorizontal, UserCircle } from 'lucide-react';
 import type { AuthUser } from '../../types/auth';
+import { BrandMark } from '../ui/BrandMark';
 
 type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'customization' | 'llm';
 
 interface AppShellProps {
   activeView: View;
   unreadCount: number;
+  needsSources: boolean;
+  needsLlm: boolean;
   user: AuthUser;
   onViewChange: (view: View) => void;
   onSignOut: () => void;
   children: React.ReactNode;
 }
 
-export const AppShell = ({ activeView, unreadCount, user, onViewChange, onSignOut, children }: AppShellProps) => (
+export const AppShell = ({
+  activeView,
+  unreadCount,
+  needsSources,
+  needsLlm,
+  user,
+  onViewChange,
+  onSignOut,
+  children,
+}: AppShellProps) => (
   <div className="app-shell">
     <aside className="sidebar" aria-label="Primary navigation">
       <div>
         <div className="brand">
           <div className="brand__icon">
-            <Radio size={22} aria-hidden="true" />
+            <BrandMark />
           </div>
           <div>
             <span>Signal Desk</span>
@@ -42,7 +54,7 @@ export const AppShell = ({ activeView, unreadCount, user, onViewChange, onSignOu
           >
             <Newspaper size={18} aria-hidden="true" />
             Today's Articles
-            <span>{unreadCount}</span>
+            {unreadCount > 0 ? <span>{unreadCount}</span> : null}
           </button>
           <button
             type="button"
@@ -59,6 +71,7 @@ export const AppShell = ({ activeView, unreadCount, user, onViewChange, onSignOu
           >
             <Settings2 size={18} aria-hidden="true" />
             Sources
+            {needsSources ? <span className="nav-badge nav-badge--setup">Add</span> : null}
           </button>
           <button
             type="button"
@@ -75,6 +88,7 @@ export const AppShell = ({ activeView, unreadCount, user, onViewChange, onSignOu
           >
             <Bot size={18} aria-hidden="true" />
             LLM
+            {needsLlm ? <span className="nav-badge nav-badge--required">Required</span> : null}
           </button>
         </nav>
       </div>

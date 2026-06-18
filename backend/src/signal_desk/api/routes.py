@@ -16,6 +16,7 @@ from signal_desk.models.news import (
     IngestResult,
     LlmCredentialResponse,
     LlmCredentialSaveRequest,
+    LlmCredentialUpdateRequest,
     UserLlmConfig,
     UserPreferences,
 )
@@ -448,3 +449,62 @@ async def save_llm_credentials(
         encrypted_api_key=encrypted_key,
         masked_api_key=mask_secret(request.llm.api_key),
     )
+
+
+@router.put(
+    "/llm/credentials/{credential_id}",
+    response_model=LlmCredentialResponse,
+    tags=["llm"],
+)
+async def update_llm_credentials(
+    credential_id: str,
+    request: LlmCredentialUpdateRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+    repository: Annotated[NewsRepository, Depends(get_news_repository)],
+) -> LlmCredentialResponse:
+    encrypted_key = None
+    masked_key = None
+    if request.api_key and request.api_key.strip():
+        try:
+            secret_store = SecretStore(settings.llm_credential_encryption_key)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="LLM credential encryption is not configured",
+            ) from error
+
+        encrypted_key = secret_store.encrypt(request.api_key)
+        masked_key = mask_secret(request.api_key)
+
+    updated = await repository.update_llm_credential(
+        credential_id=credential_id,
+        user_id=request.user_id,
+        provider_label=request.provider_label,
+        base_url=str(request.base_url),
+        model=request.model,
+        encrypted_api_key=encrypted_key,
+        masked_api_key=masked_key,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="LLM credential not found.",
+        )
+
+    return updated
+
+
+@router.delete("/llm/credentials/{credential_id}", tags=["llm"])
+async def delete_llm_credentials(
+    credential_id: str,
+    user_id: str,
+    repository: Annotated[NewsRepository, Depends(get_news_repository)],
+) -> dict[str, str]:
+    deleted = await repository.delete_llm_credential(credential_id, user_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="LLM credential not found.",
+        )
+
+    return {"id": credential_id, "status": "deleted"}

@@ -6,6 +6,7 @@ import type {
   FeedSyncResult,
   LlmProviderConfig,
   LlmProviderInput,
+  LlmProviderUpdateInput,
   NewSourceInput,
   RssSource,
   SyncProgressEvent,
@@ -133,6 +134,14 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     }
   };
 
+  const updateSource = async (sourceId: string, input: NewSourceInput) => {
+    setSources(await newsApi.updateSource(sourceId, input));
+  };
+
+  const deleteSource = async (sourceId: string) => {
+    setSources(await newsApi.deleteSource(sourceId));
+  };
+
   const setArticleRead = async (articleId: string, isRead: boolean) => {
     const previousArticles = articles;
     setArticles((currentArticles) =>
@@ -182,6 +191,26 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     setLlmConfig(
       orderedProviders.find((provider) => provider.isActive) ??
         nextProviders.find((provider) => provider.isActive) ??
+        (await newsApi.getLlmConfig()),
+    );
+  };
+
+  const updateLlmProvider = async (providerId: string, input: LlmProviderUpdateInput) => {
+    const nextProviders = await newsApi.updateLlmProvider(providerId, input, userId ?? undefined);
+    setLlmProviders(nextProviders);
+    setLlmConfig(
+      nextProviders.find((provider) => provider.isActive) ??
+        nextProviders[0] ??
+        (await newsApi.getLlmConfig()),
+    );
+  };
+
+  const deleteLlmProvider = async (providerId: string) => {
+    const nextProviders = await newsApi.deleteLlmProvider(providerId, userId ?? undefined);
+    setLlmProviders(nextProviders);
+    setLlmConfig(
+      nextProviders.find((provider) => provider.isActive) ??
+        nextProviders[0] ??
         (await newsApi.getLlmConfig()),
     );
   };
@@ -318,9 +347,13 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     addSource,
     toggleSource,
     updateSourceCategory,
+    updateSource,
+    deleteSource,
     setArticleRead,
     saveLlmConfig,
     setActiveLlmProvider,
+    updateLlmProvider,
+    deleteLlmProvider,
     syncFeeds,
     cancelFeedSync,
     syncHeadlines,
