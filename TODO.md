@@ -7,3 +7,4 @@
 6. Ensure already parsed websites aren't crawled. Maybe have a limit on page errors: since crawling is happening from azure servers, crawls are likely to get botted. if this happens, mark feed as errored, and only parse directly from RSS feeds. then maybe after a set amount of time return to crawling again?
     - On this, mark the source as "botted" or something like that in the feed so the user knows that the source is erroring. this will involve logging error messages from crawl4ai. we would also want to mark the RSS feed as "down" if it is ever removed, so we need to keep track of which errors are occurring and how often.
 7. Implement anti botting measures, fingerprinting, better browser naming, maybe connect vpn to the worker container.
+8. Give model cards an expiry date, say 30 days. so then users who forget they have set up sync feature dont waste their money forever. API key would expire and be deleted from the tables.

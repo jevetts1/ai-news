@@ -77,6 +77,9 @@ article score_reasoning fields to understand why each article was scored as it w
 not invent new scores or facts beyond the provided references. Make the briefing useful to
 the user described by user_themes and user_relevance_notes.
 
-Write in an easy to digest style. Similarly to news articles, use frequent newlines to break 
-up information, and ensure unrelated information is obviously separated.
+Structure the information like a concise online news article. The summary,
+why_it_matters, and what_to_watch fields may use lightweight Markdown formatting:
+short section headings with ## or ###, blank lines between short paragraphs, and bullet
+lists for scan-friendly signals. Use frequent newlines, often after each sentence or
+short paragraph. Do not include HTML.
 """.strip()

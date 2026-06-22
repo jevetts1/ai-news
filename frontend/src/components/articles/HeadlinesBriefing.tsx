@@ -23,6 +23,50 @@ interface BriefingDisplayReference {
   };
 }
 
+const headingPattern = /^(#{2,4})\s+(.+)$/;
+const bulletPattern = /^[-*]\s+(.+)$/;
+
+const renderBriefingMarkdown = (text: string) => {
+  const blocks = text
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+
+  return blocks.map((block, index) => {
+    const lines = block
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const [firstLine] = lines;
+    const headingMatch = firstLine?.match(headingPattern);
+
+    if (headingMatch) {
+      const Heading = headingMatch[1].length === 2 ? 'h3' : 'h4';
+      const body = lines.slice(1).join(' ');
+
+      return (
+        <section className="briefing-markdown__section" key={`${index}-${headingMatch[2]}`}>
+          <Heading>{headingMatch[2]}</Heading>
+          {body ? <p>{body}</p> : null}
+        </section>
+      );
+    }
+
+    const bulletItems = lines.map((line) => line.match(bulletPattern)?.[1]);
+    if (bulletItems.every(Boolean)) {
+      return (
+        <ul key={`${index}-${lines[0]}`}>
+          {bulletItems.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      );
+    }
+
+    return <p key={`${index}-${lines[0]}`}>{lines.join('\n')}</p>;
+  });
+};
+
 const fromBriefingReference = (reference: DailyBriefingReference, index: number): BriefingDisplayReference => ({
   id: `${reference.url}-${index}`,
   title: reference.title,
@@ -84,19 +128,21 @@ export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps
           <span>{references.length} references</span>
         </div>
         <h2>{briefing?.headline ?? `Today is led by ${(leadHeadline.theme || 'emerging').toLowerCase()} signals`}</h2>
-        <p>{briefing?.summary ?? leadHeadline.summary}</p>
+        <div className="briefing-markdown">{renderBriefingMarkdown(briefing?.summary ?? leadHeadline.summary)}</div>
         <div className="ai-briefing__sections">
           <section>
             <h3>Why it matters</h3>
-            <p>
-              {briefing?.whyItMatters ??
-                `The average overall impact score across today's briefing is ${averageImpact}, so the set is worth treating as a connected signal rather than casual background reading.`}
-            </p>
+            <div className="briefing-markdown briefing-markdown--compact">
+              {renderBriefingMarkdown(
+                briefing?.whyItMatters ??
+                  `The average overall impact score across today's briefing is ${averageImpact}, so the set is worth treating as a connected signal rather than casual background reading.`,
+              )}
+            </div>
           </section>
           <section>
             <h3>What to watch</h3>
             {briefing?.whatToWatch ? (
-              <p>{briefing.whatToWatch}</p>
+              <div className="briefing-markdown briefing-markdown--compact">{renderBriefingMarkdown(briefing.whatToWatch)}</div>
             ) : (
               <ul>
                 {strongestSignals.map((article) => (

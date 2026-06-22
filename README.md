@@ -112,3 +112,8 @@ The current API accepts explicit user/feed/LLM payloads so the pipeline is testa
 Frontend-facing data reads and writes live in Supabase RPCs, not Python routes. Run [supabase/rpcs.sql](supabase/rpcs.sql) in the Supabase SQL editor after the base tables exist. The frontend calls those functions through `supabase.rpc(...)` for articles, sources, preferences, and LLM config metadata.
 
 Raw LLM API key storage still goes through `POST /llm/credentials` so the Python backend can encrypt the key before Supabase stores it. The frontend never receives a decrypted key.
+
+## Hints for AI coders
+
+1. Whenever using a venv, use `backend/.venv` instead of creating a new one.
+2. Run `npm` related commands in `frontend/`.

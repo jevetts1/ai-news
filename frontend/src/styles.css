@@ -1033,6 +1033,55 @@ a {
   color: var(--muted);
   font-size: 1.05rem;
   line-height: 1.6;
+  white-space: pre-line;
+}
+
+.briefing-markdown {
+  display: grid;
+  gap: 14px;
+  max-width: 760px;
+}
+
+.briefing-markdown__section {
+  display: grid;
+  gap: 8px;
+}
+
+.briefing-markdown h3,
+.briefing-markdown h4 {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 1.08rem;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+.briefing-markdown h4 {
+  font-size: 0.98rem;
+}
+
+.briefing-markdown ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+
+.briefing-markdown--compact {
+  gap: 10px;
+}
+
+.briefing-markdown--compact h3,
+.briefing-markdown--compact h4 {
+  font-size: 0.95rem;
+}
+
+.briefing-markdown--compact p,
+.briefing-markdown--compact ul {
+  font-size: 0.95rem;
 }
 
 .ai-briefing__sections {
