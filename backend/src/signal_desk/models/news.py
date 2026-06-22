@@ -200,6 +200,21 @@ class FeedSyncRequest(BaseModel):
     limit_per_source: int = Field(default=10, ge=1, le=50)
 
 
+class SyncPreferences(BaseModel):
+    user_id: str
+    enabled: bool = False
+    mode: str = Field(default="headlines", pattern="^(articles|headlines)$")
+    frequency: str = Field(
+        default="daily",
+        pattern="^(hourly|every_6_hours|daily|weekdays|weekly)$",
+    )
+    preferred_time: str = Field(default="08:00", pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    timezone: str = "UTC"
+    limit_per_source: int = Field(default=10, ge=1, le=50)
+    last_scheduled_at: datetime | None = None
+    next_run_at: datetime | None = None
+
+
 class FeedSyncResult(BaseModel):
     user_id: str
     source_count: int

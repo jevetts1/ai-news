@@ -7,6 +7,7 @@ from uuid import uuid4
 from signal_desk.core.config import get_settings
 from signal_desk.services.supabase import NewsRepository, SupabaseService
 from signal_desk.services.sync_runner import SyncJobRunner
+from signal_desk.services.sync_scheduler import SyncScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +29,25 @@ async def run_worker(poll_interval_seconds: float = 2.0) -> None:
         await runner.run(job)
 
 
+async def run_worker_process() -> None:
+    settings = get_settings()
+    worker_id = f"{socket.gethostname()}-{os.getpid()}-{uuid4()}"
+    sync_service = SupabaseService(settings)
+    scheduler = SyncScheduler(settings, NewsRepository(sync_service), worker_id)
+
+    await asyncio.gather(
+        run_worker(),
+        scheduler.run(),
+    )
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    asyncio.run(run_worker())
+    asyncio.run(run_worker_process())
 
 
 if __name__ == "__main__":

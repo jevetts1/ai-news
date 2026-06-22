@@ -175,7 +175,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
             <input
               value={providerLabel}
               onChange={(event) => setProviderLabel(event.target.value)}
-              placeholder="Azure GPT production"
+              placeholder="e.g. OpenAI, Claude, ..."
               autoComplete="off"
             />
           </div>
@@ -188,7 +188,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
             <input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="https://api.openai.com/v1"
+              placeholder="e.g. https://api.openai.com/v1"
               type="url"
               autoComplete="off"
             />
@@ -202,7 +202,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
             <input
               value={modelName}
               onChange={(event) => setModelName(event.target.value)}
-              placeholder="gpt-4.1-mini"
+              placeholder="e.g. gpt-4.1-mini"
               autoComplete="off"
             />
           </div>
@@ -215,7 +215,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
             <input
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
-              placeholder="Paste key for secure backend storage"
+              placeholder="Enter API key"
               type={showApiKey ? 'text' : 'password'}
               autoComplete="new-password"
               spellCheck="false"

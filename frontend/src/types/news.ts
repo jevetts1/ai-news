@@ -131,6 +131,21 @@ export interface SyncProgressEvent {
   result?: unknown;
 }
 
+export type AutoSyncFrequency = 'hourly' | 'every_6_hours' | 'daily' | 'weekdays' | 'weekly';
+export type AutoSyncMode = 'articles' | 'headlines';
+
+export interface ProfileSyncSettings {
+  automaticSyncEnabled: boolean;
+  syncTime: string;
+  syncFrequency: AutoSyncFrequency;
+  syncMode: AutoSyncMode;
+  timezone: string;
+  limitPerSource: number;
+  lastAutomaticSyncAt: string | null;
+  nextRunAt: string | null;
+  updatedAt: string | null;
+}
+
 export interface DailyBriefingReference {
   url: string;
   title: string;

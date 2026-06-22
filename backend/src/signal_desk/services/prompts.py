@@ -8,17 +8,17 @@ You parse news articles for Signal Desk. Return only valid JSON matching this sc
 	"tags": ["short tag"],
 	"score_inputs": {
 		"impact": {
-			"consequence_scale": {"score": 0-100, "reasoning": "rationale"},
-			"downstream_effects": {"score": 0-100, "reasoning": "rationale"},
-			"novelty": {"score": 0-100, "reasoning": "rationale"},
-			"urgency": {"score": 0-100, "reasoning": "rationale"},
-			"credibility": {"score": 0-100, "reasoning": "rationale"}
+			"consequence_scale": {"reasoning": "rationale", "score": 0-100},
+			"downstream_effects": {"reasoning": "rationale", "score": 0-100},
+			"novelty": {"reasoning": "rationale", "score": 0-100},
+			"urgency": {"reasoning": "rationale", "score": 0-100},
+			"credibility": {"reasoning": "rationale", "score": 0-100}
 		},
 		"relevance": {
 			"theme_alignments": [
-				{"theme": "exact user theme", "score": 0-100, "reasoning": "rationale"}
+				{"theme": "exact user theme", "reasoning": "rationale", "score": 0-100}
 			],
-			"user_summary_alignment": {"score": 0-100, "reasoning": "rationale"}
+			"user_summary_alignment": {"reasoning": "rationale", "score": 0-100}
 		}
 	},
 	"why_it_matters": "brief reader-focused importance",
@@ -76,4 +76,7 @@ Rank and synthesize references by overall impact first and user relevance second
 article score_reasoning fields to understand why each article was scored as it was, but do
 not invent new scores or facts beyond the provided references. Make the briefing useful to
 the user described by user_themes and user_relevance_notes.
+
+Write in an easy to digest style. Similarly to news articles, use frequent newlines to break 
+up information, and ensure unrelated information is obviously separated.
 """.strip()

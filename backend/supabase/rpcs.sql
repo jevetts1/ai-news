@@ -26,6 +26,32 @@ alter table public.daily_briefings add column if not exists article_references j
 alter table public.user_llm_credentials add column if not exists is_active boolean not null default false;
 alter table public.user_llm_credentials drop constraint if exists user_llm_credentials_user_id_provider_label_key;
 
+create table if not exists public.user_sync_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  enabled boolean not null default false,
+  mode text not null default 'headlines' check (mode in ('articles', 'headlines')),
+  frequency text not null default 'daily' check (frequency in ('hourly', 'every_6_hours', 'daily', 'weekdays', 'weekly')),
+  preferred_time time not null default '08:00',
+  timezone text not null default 'UTC',
+  limit_per_source integer not null default 10 check (limit_per_source between 1 and 50),
+  last_scheduled_at timestamptz,
+  next_run_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists user_sync_preferences_due_idx
+  on public.user_sync_preferences (enabled, next_run_at)
+  where enabled = true;
+
+alter table public.user_sync_preferences enable row level security;
+
+drop policy if exists "Users can manage their sync preferences" on public.user_sync_preferences;
+create policy "Users can manage their sync preferences"
+  on public.user_sync_preferences for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 create table if not exists public.sync_jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -200,6 +226,107 @@ as $$
     ),
     'null'::jsonb
   );
+$$;
+
+create or replace function public.get_sync_preferences()
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(
+    (
+      select jsonb_build_object(
+        'automaticSyncEnabled', enabled,
+        'syncMode', mode,
+        'syncFrequency', frequency,
+        'syncTime', to_char(preferred_time, 'HH24:MI'),
+        'timezone', timezone,
+        'limitPerSource', limit_per_source,
+        'lastAutomaticSyncAt', last_scheduled_at,
+        'nextRunAt', next_run_at,
+        'updatedAt', updated_at
+      )
+      from public.user_sync_preferences
+      where user_id = auth.uid()
+    ),
+    jsonb_build_object(
+      'automaticSyncEnabled', false,
+      'syncMode', 'headlines',
+      'syncFrequency', 'daily',
+      'syncTime', '08:00',
+      'timezone', 'UTC',
+      'limitPerSource', 10,
+      'lastAutomaticSyncAt', null,
+      'nextRunAt', null,
+      'updatedAt', null
+    )
+  );
+$$;
+
+create or replace function public.save_sync_preferences(
+  p_enabled boolean,
+  p_mode text default 'headlines',
+  p_frequency text default 'daily',
+  p_sync_time text default '08:00',
+  p_timezone text default 'UTC',
+  p_limit_per_source integer default 10
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  saved public.user_sync_preferences;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated';
+  end if;
+
+  insert into public.user_sync_preferences (
+    user_id,
+    enabled,
+    mode,
+    frequency,
+    preferred_time,
+    timezone,
+    limit_per_source,
+    next_run_at
+  )
+  values (
+    auth.uid(),
+    coalesce(p_enabled, false),
+    coalesce(nullif(p_mode, ''), 'headlines'),
+    coalesce(nullif(p_frequency, ''), 'daily'),
+    coalesce(nullif(p_sync_time, ''), '08:00')::time,
+    coalesce(nullif(trim(p_timezone), ''), 'UTC'),
+    least(greatest(coalesce(p_limit_per_source, 10), 1), 50),
+    null
+  )
+  on conflict (user_id) do update set
+    enabled = excluded.enabled,
+    mode = excluded.mode,
+    frequency = excluded.frequency,
+    preferred_time = excluded.preferred_time,
+    timezone = excluded.timezone,
+    limit_per_source = excluded.limit_per_source,
+    next_run_at = null,
+    updated_at = now()
+  returning * into saved;
+
+  return jsonb_build_object(
+    'automaticSyncEnabled', saved.enabled,
+    'syncMode', saved.mode,
+    'syncFrequency', saved.frequency,
+    'syncTime', to_char(saved.preferred_time, 'HH24:MI'),
+    'timezone', saved.timezone,
+    'limitPerSource', saved.limit_per_source,
+    'lastAutomaticSyncAt', saved.last_scheduled_at,
+    'nextRunAt', saved.next_run_at,
+    'updatedAt', saved.updated_at
+  );
+end;
 $$;
 
 drop function if exists public.save_interest_profile(text[], text);

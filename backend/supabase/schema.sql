@@ -114,12 +114,30 @@ create table if not exists public.sync_jobs (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.user_sync_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  enabled boolean not null default false,
+  mode text not null default 'headlines' check (mode in ('articles', 'headlines')),
+  frequency text not null default 'daily' check (frequency in ('hourly', 'every_6_hours', 'daily', 'weekdays', 'weekly')),
+  preferred_time time not null default '08:00',
+  timezone text not null default 'UTC',
+  limit_per_source integer not null default 10 check (limit_per_source between 1 and 50),
+  last_scheduled_at timestamptz,
+  next_run_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists sync_jobs_claim_idx
   on public.sync_jobs (status, created_at)
   where status = 'queued';
 
 create index if not exists sync_jobs_user_created_idx
   on public.sync_jobs (user_id, created_at desc);
+
+create index if not exists user_sync_preferences_due_idx
+  on public.user_sync_preferences (enabled, next_run_at)
+  where enabled = true;
 
 alter table public.feed_sources enable row level security;
 alter table public.user_interest_profiles enable row level security;
@@ -128,6 +146,7 @@ alter table public.llm_usage_events enable row level security;
 alter table public.articles enable row level security;
 alter table public.daily_briefings enable row level security;
 alter table public.sync_jobs enable row level security;
+alter table public.user_sync_preferences enable row level security;
 
 create policy "Users can manage their feed sources"
   on public.feed_sources for all
@@ -160,3 +179,8 @@ create policy "Users can read their briefings"
 create policy "Users can read their sync jobs"
   on public.sync_jobs for select
   using (auth.uid() = user_id);
+
+create policy "Users can manage their sync preferences"
+  on public.user_sync_preferences for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);

@@ -23,6 +23,18 @@ class SyncJobRecord:
     cancel_requested: bool = False
 
 
+@dataclass(frozen=True)
+class ScheduledSyncPreference:
+    user_id: str
+    mode: str
+    frequency: str
+    preferred_time: str
+    timezone: str
+    limit_per_source: int = 10
+    last_scheduled_at: str | None = None
+    next_run_at: str | None = None
+
+
 def sync_job_from_row(row: dict[str, Any]) -> SyncJobRecord:
     return SyncJobRecord(
         id=str(row["id"]),

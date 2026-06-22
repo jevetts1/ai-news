@@ -45,6 +45,12 @@ class Settings(BaseSettings):
         alias="ARTICLE_PARSE_CONCURRENCY",
     )
     feed_sync_concurrency: int = Field(default=2, ge=1, le=10, alias="FEED_SYNC_CONCURRENCY")
+    sync_scheduler_interval_seconds: int = Field(
+        default=60,
+        ge=10,
+        le=3600,
+        alias="SYNC_SCHEDULER_INTERVAL_SECONDS",
+    )
     llm_credential_encryption_key: str = Field(default="", alias="LLM_CREDENTIAL_ENCRYPTION_KEY")
 
     @property

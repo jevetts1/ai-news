@@ -1,8 +1,8 @@
-import { Archive, Bot, Flame, LogOut, Newspaper, Settings2, SlidersHorizontal, UserCircle } from 'lucide-react';
+import { Archive, Flame, LogOut, Newspaper, Settings2, UserCircle } from 'lucide-react';
 import type { AuthUser } from '../../types/auth';
 import { BrandMark } from '../ui/BrandMark';
 
-type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'customization' | 'llm';
+type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'profile';
 
 interface AppShellProps {
   activeView: View;
@@ -73,34 +73,23 @@ export const AppShell = ({
             Sources
             {needsSources ? <span className="nav-badge nav-badge--setup">Add</span> : null}
           </button>
-          <button
-            type="button"
-            className={activeView === 'customization' ? 'is-active' : ''}
-            onClick={() => onViewChange('customization')}
-          >
-            <SlidersHorizontal size={18} aria-hidden="true" />
-            Customize
-          </button>
-          <button
-            type="button"
-            className={activeView === 'llm' ? 'is-active' : ''}
-            onClick={() => onViewChange('llm')}
-          >
-            <Bot size={18} aria-hidden="true" />
-            LLM
-            {needsLlm ? <span className="nav-badge nav-badge--required">Required</span> : null}
-          </button>
         </nav>
       </div>
 
       <div className="sidebar__account">
-        <div className="account-chip">
+        <button
+          type="button"
+          className={`account-chip${activeView === 'profile' ? ' is-active' : ''}`}
+          onClick={() => onViewChange('profile')}
+          aria-label="Open profile preferences and settings"
+        >
           <UserCircle size={20} aria-hidden="true" />
           <div>
             <strong>{user.name}</strong>
             <span>{user.email}</span>
           </div>
-        </div>
+          {needsLlm ? <span className="account-chip__badge">LLM</span> : null}
+        </button>
         <button type="button" className="sidebar__logout" onClick={onSignOut}>
           <LogOut size={16} aria-hidden="true" />
           Sign out

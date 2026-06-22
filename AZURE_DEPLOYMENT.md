@@ -202,6 +202,17 @@ az containerapp show \
   -o tsv
 ```
 
+## Change compute for a container
+
+```bash
+az containerapp update \
+  --name ai-news-worker \
+  --resource-group ai-news \
+  --cpu 2.0 \
+  --memory 4Gi \
+  --set-env-vars ARTICLE_CRAWL_CONCURRENCY=3 FEED_SYNC_CONCURRENCY=2 ARTICLE_PARSE_CONCURRENCY=2
+```
+
 ## Automatic Updates
 
 After the initial Azure resources and GitHub secrets/variables exist, every push to `main` updates production when matching paths change.

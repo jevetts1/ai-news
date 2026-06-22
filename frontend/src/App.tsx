@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, X, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
@@ -6,10 +6,9 @@ import { LoginScreen } from './components/auth/LoginScreen';
 import { InsightSummary } from './components/articles/InsightSummary';
 import { NewsFilters } from './components/filters/NewsFilters';
 import { AppShell } from './components/layout/AppShell';
-import { CustomizationPage } from './components/customization/CustomizationPage';
-import { LlmManagement } from './components/llm/LlmManagement';
 import { InterestOnboarding } from './components/onboarding/InterestOnboarding';
 import { PageHeader } from './components/layout/PageHeader';
+import { ProfilePage } from './components/profile/ProfilePage';
 import { AddSourceForm } from './components/sources/AddSourceForm';
 import { SourceList } from './components/sources/SourceList';
 import { useArticleFilters } from './hooks/useArticleFilters';
@@ -17,14 +16,76 @@ import { useAuth } from './hooks/useAuth';
 import { useNewsData } from './hooks/useNewsData';
 import { useUserInterests } from './hooks/useUserInterests';
 import { defaultNewsThemes } from './data/defaultInterests';
+import { newsApi } from './services/newsApi';
+import { isSupabaseConfigured } from './services/supabaseClient';
+import type { AutoSyncMode, ProfileSyncSettings } from './types/news';
 import { byImpact, byNewest, isArticleFromToday } from './utils/articleDates';
 
-type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'customization' | 'llm';
+type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'profile';
+
+const defaultSyncSettings: ProfileSyncSettings = {
+  automaticSyncEnabled: false,
+  syncTime: '08:00',
+  syncFrequency: 'daily',
+  syncMode: 'headlines',
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  limitPerSource: 10,
+  lastAutomaticSyncAt: null,
+  nextRunAt: null,
+  updatedAt: null,
+};
+
+const isSameLocalDate = (firstDate: Date, secondDate: Date) =>
+  firstDate.getFullYear() === secondDate.getFullYear() &&
+  firstDate.getMonth() === secondDate.getMonth() &&
+  firstDate.getDate() === secondDate.getDate();
+
+const isAfterPreferredTime = (settings: ProfileSyncSettings, now: Date) => {
+  const [hours, minutes] = settings.syncTime.split(':').map(Number);
+  const preferredTime = new Date(now);
+  preferredTime.setHours(Number.isFinite(hours) ? hours : 8, Number.isFinite(minutes) ? minutes : 0, 0, 0);
+
+  return now >= preferredTime;
+};
+
+const shouldRunAutomaticSync = (settings: ProfileSyncSettings, now = new Date()) => {
+  if (!settings.automaticSyncEnabled || !isAfterPreferredTime(settings, now)) {
+    return false;
+  }
+
+  const lastRunAt = settings.lastAutomaticSyncAt ? new Date(settings.lastAutomaticSyncAt) : null;
+
+  if (!lastRunAt || Number.isNaN(lastRunAt.getTime())) {
+    return true;
+  }
+
+  if (settings.syncFrequency === 'hourly') {
+    return now.getTime() - lastRunAt.getTime() >= 60 * 60 * 1000;
+  }
+
+  if (settings.syncFrequency === 'every_6_hours') {
+    return now.getTime() - lastRunAt.getTime() >= 6 * 60 * 60 * 1000;
+  }
+
+  if (settings.syncFrequency === 'weekdays') {
+    const day = now.getDay();
+    return day !== 0 && day !== 6 && !isSameLocalDate(now, lastRunAt);
+  }
+
+  if (settings.syncFrequency === 'weekly') {
+    return now.getDay() === 1 && now.getTime() - lastRunAt.getTime() >= 6 * 24 * 60 * 60 * 1000;
+  }
+
+  return !isSameLocalDate(now, lastRunAt);
+};
 
 export const App = () => {
   const [activeView, setActiveView] = useState<View>('headlines');
   const [isSyncSummaryDismissed, setIsSyncSummaryDismissed] = useState(false);
   const [hasUnsavedCustomization, setHasUnsavedCustomization] = useState(false);
+  const [syncSettings, setSyncSettings] = useState<ProfileSyncSettings>(defaultSyncSettings);
+  const isAutomaticSyncRunning = useRef(false);
+  const syncSettingsRequestId = useRef(0);
   const { user, status, error, notice, signIn, signUp, signOut } = useAuth();
   const isAuthenticated = status === 'authenticated' && user !== null;
   const {
@@ -130,6 +191,26 @@ export const App = () => {
     setIsSyncSummaryDismissed(false);
   }, [lastSyncResult, syncError]);
 
+  useEffect(() => {
+    if (!user) {
+      setSyncSettings(defaultSyncSettings);
+      return;
+    }
+
+    const requestId = syncSettingsRequestId.current + 1;
+    syncSettingsRequestId.current = requestId;
+
+    newsApi.getSyncPreferences(user.id).then((nextSettings) => {
+      if (syncSettingsRequestId.current === requestId) {
+        setSyncSettings(nextSettings);
+      }
+    }).catch(() => {
+      if (syncSettingsRequestId.current === requestId) {
+        setSyncSettings(defaultSyncSettings);
+      }
+    });
+  }, [user]);
+
   const confirmDiscardCustomization = () =>
     !hasUnsavedCustomization || window.confirm('Discard unsaved customization changes?');
 
@@ -152,6 +233,61 @@ export const App = () => {
 
     signOut();
   };
+
+  const handleRunSync = (mode: AutoSyncMode) => {
+    if (mode === 'headlines') {
+      void syncHeadlines();
+      return;
+    }
+
+    void syncFeeds();
+  };
+
+  const handleSyncSettingsChange = (nextSettings: ProfileSyncSettings) => {
+    setSyncSettings(nextSettings);
+
+    if (!user) {
+      return;
+    }
+
+    void newsApi.saveSyncPreferences(user.id, nextSettings).then(setSyncSettings).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    if (
+      isSupabaseConfigured ||
+      !isAuthenticated ||
+      isSyncing ||
+      isSyncingHeadlines ||
+      !syncSettings.automaticSyncEnabled
+    ) {
+      return undefined;
+    }
+
+    const runAutomaticSync = () => {
+      if (isAutomaticSyncRunning.current || !shouldRunAutomaticSync(syncSettings)) {
+        return;
+      }
+
+      isAutomaticSyncRunning.current = true;
+      const syncTask = syncSettings.syncMode === 'headlines' ? syncHeadlines() : syncFeeds();
+
+      void syncTask.finally(() => {
+        isAutomaticSyncRunning.current = false;
+        const nextSettings = {
+          ...syncSettings,
+          lastAutomaticSyncAt: new Date().toISOString(),
+        };
+        setSyncSettings(nextSettings);
+        void newsApi.saveSyncPreferences(user?.id, nextSettings).catch(() => undefined);
+      });
+    };
+
+    runAutomaticSync();
+    const intervalId = window.setInterval(runAutomaticSync, 60 * 1000);
+
+    return () => window.clearInterval(intervalId);
+  }, [isAuthenticated, isSyncing, isSyncingHeadlines, syncFeeds, syncHeadlines, syncSettings]);
 
   const syncStatus = syncSummary && !isSyncSummaryDismissed ? (
     <div className="sync-status" data-state={syncError ? 'error' : 'ok'}>
@@ -324,41 +460,38 @@ export const App = () => {
       );
     }
 
-    if (activeView === 'customization' && interestProfile) {
+    if (activeView === 'profile' && interestProfile && user) {
       return (
         <>
           <PageHeader
-            eyebrow="Customization"
-            title="Tune themes, categories, and user context"
-            description="Edit the themes used for scoring, manage source categories, and update the summary the parser uses for relevance."
+            eyebrow="Profile"
+            title="Preferences, models, and sync settings"
+            description="Manage your scoring profile, LLM providers, account details, and automatic sync schedule from one place."
           />
-          <CustomizationPage
+          <ProfilePage
+            user={user}
             profile={interestProfile}
             error={interestsError}
-            onSave={saveInterests}
+            llmConfig={llmConfig}
+            llmProviders={llmProviders}
+            needsLlm={needsLlm}
+            syncSettings={syncSettings}
+            isSyncActive={isSyncActive}
+            onSavePreferences={saveInterests}
             onDirtyChange={setHasUnsavedCustomization}
+            onBeforeTabChange={confirmDiscardCustomization}
+            onSaveLlmConfig={saveLlmConfig}
+            onSetActiveLlmProvider={setActiveLlmProvider}
+            onUpdateLlmProvider={updateLlmProvider}
+            onDeleteLlmProvider={deleteLlmProvider}
+            onSyncSettingsChange={handleSyncSettingsChange}
+            onRunSync={handleRunSync}
           />
         </>
       );
     }
 
-    return (
-      <>
-        <PageHeader
-          eyebrow="LLM management"
-          title="Connect the parser to your model service"
-          description="Store the endpoint and API credential that the backend parser will use for RSS summarization, scoring, and categorization."
-        />
-        <LlmManagement
-          config={llmConfig}
-          providers={llmProviders}
-          onSave={saveLlmConfig}
-          onSetActive={setActiveLlmProvider}
-          onUpdate={updateLlmProvider}
-          onDelete={deleteLlmProvider}
-        />
-      </>
-    );
+    return null;
   };
 
   if (status === 'loading') {

@@ -16,6 +16,7 @@ from signal_desk.models.news import (
     UserPreferences,
 )
 from signal_desk.services.sync_jobs import (
+    ScheduledSyncPreference,
     SyncJobRecord,
     SyncJobRepositoryError,
     sync_job_from_row,
@@ -438,6 +439,83 @@ class NewsRepository:
         if not result.data:
             raise SyncJobRepositoryError("Supabase did not return the queued sync job.")
         return sync_job_from_row(result.data[0])
+
+    async def has_active_sync_job(self, user_id: str, mode: str) -> bool:
+        try:
+            result = (
+                self._supabase.service_client.table("sync_jobs")
+                .select("id")
+                .eq("user_id", user_id)
+                .eq("mode", mode)
+                .in_("status", ["queued", "running", "canceling"])
+                .limit(1)
+                .execute()
+            )
+        except APIError as error:
+            raise SyncJobRepositoryError(self._sync_job_error_message(error)) from error
+        return bool(result.data)
+
+    async def list_schedulable_sync_preferences(
+        self,
+        now: datetime,
+        limit: int = 50,
+    ) -> list[ScheduledSyncPreference]:
+        try:
+            result = (
+                self._supabase.service_client.table("user_sync_preferences")
+                .select(
+                    "user_id,mode,frequency,preferred_time,timezone,limit_per_source,"
+                    "last_scheduled_at,next_run_at"
+                )
+                .eq("enabled", True)
+                .or_(f"next_run_at.is.null,next_run_at.lte.{now.isoformat()}")
+                .order("next_run_at", desc=False, nullsfirst=True)
+                .limit(limit)
+                .execute()
+            )
+        except APIError as error:
+            raise SyncJobRepositoryError(self._sync_job_error_message(error)) from error
+
+        return [
+            ScheduledSyncPreference(
+                user_id=str(row["user_id"]),
+                mode=str(row.get("mode") or "headlines"),
+                frequency=str(row.get("frequency") or "daily"),
+                preferred_time=str(row.get("preferred_time") or "08:00"),
+                timezone=str(row.get("timezone") or "UTC"),
+                limit_per_source=int(row.get("limit_per_source") or 10),
+                last_scheduled_at=row.get("last_scheduled_at"),
+                next_run_at=row.get("next_run_at"),
+            )
+            for row in result.data
+        ]
+
+    async def mark_sync_preference_checked(
+        self,
+        user_id: str,
+        next_run_at: datetime,
+        claim_before: datetime,
+        scheduled_at: datetime | None = None,
+    ) -> bool:
+        payload: dict[str, object] = {
+            "next_run_at": next_run_at.isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        if scheduled_at is not None:
+            payload["last_scheduled_at"] = scheduled_at.isoformat()
+
+        try:
+            result = (
+                self._supabase.service_client.table("user_sync_preferences")
+                .update(payload)
+                .eq("user_id", user_id)
+                .eq("enabled", True)
+                .or_(f"next_run_at.is.null,next_run_at.lte.{claim_before.isoformat()}")
+                .execute()
+            )
+        except APIError as error:
+            raise SyncJobRepositoryError(self._sync_job_error_message(error)) from error
+        return bool(result.data)
 
     async def get_sync_job(self, job_id: str) -> SyncJobRecord | None:
         try:

@@ -9,6 +9,7 @@ import type {
   LlmProviderUpdateInput,
   LlmProviderStats,
   NewSourceInput,
+  ProfileSyncSettings,
   RssSource,
   SyncProgressEvent,
 } from '../types/news';
@@ -51,6 +52,17 @@ let llmConfig: LlmProviderConfig = {
   updatedAt: null,
 };
 let llmProviders: LlmProviderConfig[] = [];
+let syncSettings: ProfileSyncSettings = {
+  automaticSyncEnabled: false,
+  syncTime: '08:00',
+  syncFrequency: 'daily',
+  syncMode: 'headlines',
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  limitPerSource: 10,
+  lastAutomaticSyncAt: null,
+  nextRunAt: null,
+  updatedAt: null,
+};
 
 const normalizeStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String).map((item) => item.trim()).filter(Boolean) : [];
@@ -71,6 +83,35 @@ const normalizeSource = (source: RssSource): RssSource => ({
   ...source,
   categoryHint: source.categoryHint ?? '',
 });
+
+const syncSettingsStorageKey = (userId: string) => `signal-desk-sync-settings-${userId}`;
+
+const normalizeSyncSettings = (settings: Partial<ProfileSyncSettings> | null | undefined): ProfileSyncSettings => ({
+  automaticSyncEnabled: settings?.automaticSyncEnabled ?? false,
+  syncTime: settings?.syncTime ?? '08:00',
+  syncFrequency: settings?.syncFrequency ?? 'daily',
+  syncMode: settings?.syncMode ?? 'headlines',
+  timezone: settings?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC',
+  limitPerSource: settings?.limitPerSource ?? 10,
+  lastAutomaticSyncAt: settings?.lastAutomaticSyncAt ?? null,
+  nextRunAt: settings?.nextRunAt ?? null,
+  updatedAt: settings?.updatedAt ?? null,
+});
+
+const getStoredSyncSettings = (userId: string): ProfileSyncSettings => {
+  const storedSettings = window.localStorage.getItem(syncSettingsStorageKey(userId));
+
+  if (!storedSettings) {
+    return syncSettings;
+  }
+
+  try {
+    return normalizeSyncSettings(JSON.parse(storedSettings) as Partial<ProfileSyncSettings>);
+  } catch {
+    window.localStorage.removeItem(syncSettingsStorageKey(userId));
+    return syncSettings;
+  }
+};
 
 const emptyLlmStats = {
   totalRequests: 0,
@@ -348,6 +389,41 @@ const createApiKeyPreview = (apiKey: string) => {
 };
 
 export const newsApi = {
+  async getSyncPreferences(userId?: string): Promise<ProfileSyncSettings> {
+    if (isSupabaseConfigured) {
+      return normalizeSyncSettings(await callRpc<ProfileSyncSettings>('get_sync_preferences'));
+    }
+
+    await delay(80);
+    syncSettings = userId ? getStoredSyncSettings(userId) : syncSettings;
+    return syncSettings;
+  },
+
+  async saveSyncPreferences(userId: string | undefined, settings: ProfileSyncSettings): Promise<ProfileSyncSettings> {
+    const normalizedSettings = normalizeSyncSettings(settings);
+
+    if (isSupabaseConfigured) {
+      return normalizeSyncSettings(await callRpc<ProfileSyncSettings>('save_sync_preferences', {
+        p_enabled: normalizedSettings.automaticSyncEnabled,
+        p_mode: normalizedSettings.syncMode,
+        p_frequency: normalizedSettings.syncFrequency,
+        p_sync_time: normalizedSettings.syncTime,
+        p_timezone: normalizedSettings.timezone,
+        p_limit_per_source: normalizedSettings.limitPerSource,
+      }));
+    }
+
+    await delay(80);
+    syncSettings = {
+      ...normalizedSettings,
+      updatedAt: new Date().toISOString(),
+    };
+    if (userId) {
+      window.localStorage.setItem(syncSettingsStorageKey(userId), JSON.stringify(syncSettings));
+    }
+    return syncSettings;
+  },
+
   async getArticles(): Promise<Article[]> {
     if (isSupabaseConfigured) {
       const nextArticles = await callRpc<Article[]>('list_articles');
