@@ -197,6 +197,7 @@ class IngestResult(BaseModel):
 class FeedSyncRequest(BaseModel):
     user_id: str
     provider_label: str | None = None
+    source_id: str | None = None
     limit_per_source: int = Field(default=10, ge=1, le=50)
 
 

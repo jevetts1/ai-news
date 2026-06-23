@@ -11,6 +11,10 @@ import type {
   NewSourceInput,
   ProfileSyncSettings,
   RssSource,
+  ScoreComponent,
+  ScoreInputs,
+  ScoreReasoning,
+  StoryScore,
   SyncProgressEvent,
 } from '../types/news';
 import { backendApiUrl, callRpc, isSupabaseConfigured, supabase } from './supabaseClient';
@@ -67,15 +71,126 @@ let syncSettings: ProfileSyncSettings = {
 const normalizeStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String).map((item) => item.trim()).filter(Boolean) : [];
 
-const normalizeArticle = (article: Article & { categories?: string[]; category?: string; sourceCategory?: string }): Article => {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const numberOrZero = (value: unknown): number => {
+  const numberValue = Number(value);
+  return Number.isFinite(numberValue) ? Math.max(0, Math.min(100, Math.round(numberValue))) : 0;
+};
+
+const averageScore = (scores: number[]): number => {
+  const validScores = scores.filter((score) => Number.isFinite(score));
+  return validScores.length === 0
+    ? 0
+    : Math.round(validScores.reduce((total, score) => total + score, 0) / validScores.length);
+};
+
+const normalizeScoreComponent = (value: unknown): ScoreComponent => {
+  const component = isRecord(value) ? value : {};
+  return {
+    score: numberOrZero(component.score),
+    reasoning: String(component.reasoning ?? ''),
+  };
+};
+
+const normalizeScoreInputs = (value: unknown): ScoreInputs | undefined => {
+  if (!isRecord(value) || !isRecord(value.impact) || !isRecord(value.relevance)) {
+    return undefined;
+  }
+
+  const impact = value.impact;
+  const relevance = value.relevance;
+  const themeAlignments = Array.isArray(relevance.themeAlignments ?? relevance.theme_alignments)
+    ? (relevance.themeAlignments ?? relevance.theme_alignments) as unknown[]
+    : [];
+
+  return {
+    impact: {
+      consequenceScale: normalizeScoreComponent(impact.consequenceScale ?? impact.consequence_scale),
+      downstreamEffects: normalizeScoreComponent(impact.downstreamEffects ?? impact.downstream_effects),
+      novelty: normalizeScoreComponent(impact.novelty),
+      urgency: normalizeScoreComponent(impact.urgency),
+      credibility: normalizeScoreComponent(impact.credibility),
+    },
+    relevance: {
+      themeAlignments: themeAlignments.map((alignment) => {
+        const component = normalizeScoreComponent(alignment);
+        return {
+          ...component,
+          theme: isRecord(alignment) ? String(alignment.theme ?? '') : '',
+        };
+      }),
+      userSummaryAlignment: normalizeScoreComponent(relevance.userSummaryAlignment ?? relevance.user_summary_alignment),
+    },
+  };
+};
+
+const normalizeScoreReasoning = (value: unknown): ScoreReasoning | undefined => {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  return {
+    impact: String(value.impact ?? ''),
+    relevance: String(value.relevance ?? ''),
+  };
+};
+
+const calculateScore = (score: StoryScore, scoreInputs?: ScoreInputs): StoryScore => {
+  if (!scoreInputs) {
+    return {
+      impact: numberOrZero(score.impact),
+      relevance: numberOrZero(score.relevance),
+      novelty: numberOrZero(score.novelty),
+      confidence: numberOrZero(score.confidence),
+    };
+  }
+
+  const impactScores = [
+    scoreInputs.impact.consequenceScale.score,
+    scoreInputs.impact.downstreamEffects.score,
+    scoreInputs.impact.novelty.score,
+    scoreInputs.impact.urgency.score,
+    scoreInputs.impact.credibility.score,
+  ];
+  const relevanceScores = [
+    ...scoreInputs.relevance.themeAlignments.map((alignment) => alignment.score),
+    scoreInputs.relevance.userSummaryAlignment.score,
+  ];
+
+  return {
+    impact: averageScore(impactScores),
+    relevance: averageScore(relevanceScores),
+    novelty: scoreInputs.impact.novelty.score,
+    confidence: scoreInputs.impact.credibility.score,
+  };
+};
+
+type ArticlePayload = Article & {
+  categories?: string[];
+  category?: string;
+  sourceCategory?: string;
+  scoreInputs?: unknown;
+  score_inputs?: unknown;
+  scoreReasoning?: unknown;
+  score_reasoning?: unknown;
+};
+
+const normalizeArticle = (article: ArticlePayload): Article => {
   const themes = normalizeStringArray(article.themes).length > 0
     ? normalizeStringArray(article.themes)
     : normalizeStringArray(article.categories ?? (article.category ? [article.category] : []));
+  const scoreInputs = normalizeScoreInputs(article.scoreInputs ?? article.score_inputs);
+  const scoreReasoning = normalizeScoreReasoning(article.scoreReasoning ?? article.score_reasoning);
 
   return {
     ...article,
     sourceCategory: article.sourceCategory ?? '',
     themes,
+    score: calculateScore(article.score, scoreInputs),
+    scoreInputs,
+    scoreReasoning,
   };
 };
 
@@ -296,13 +411,18 @@ const runSyncJob = async <Result>(
   userId: string,
   signal: AbortSignal | undefined,
   onProgress: ((event: SyncProgressEvent) => void) | undefined,
+  sourceId?: string,
 ): Promise<Result> => {
   const syncUserId = userId.trim();
   const response = await fetch(`${backendApiUrl}${endpoint}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal,
-    body: JSON.stringify({ user_id: syncUserId, limit_per_source: 10 }),
+    body: JSON.stringify({
+      user_id: syncUserId,
+      source_id: sourceId,
+      limit_per_source: 10,
+    }),
   });
 
   if (!response.ok) {
@@ -890,6 +1010,7 @@ export const newsApi = {
     userId?: string,
     signal?: AbortSignal,
     onProgress?: (event: SyncProgressEvent) => void,
+    sourceId?: string,
   ): Promise<FeedSyncResult> {
     if (isSupabaseConfigured) {
       if (!userId) {
@@ -901,28 +1022,36 @@ export const newsApi = {
         userId,
         signal,
         onProgress,
+        sourceId,
       );
       return toFeedSyncResult(result);
     }
+
+    const sourcesToSync = sourceId
+      ? sources.filter((source) => source.id === sourceId)
+      : sources.filter((source) => source.enabled);
 
     onProgress?.({
       jobId: 'demo-sync',
       mode: 'articles',
       status: 'running',
       phase: 'syncing_source',
-      message: 'Syncing demo feeds.',
+      message: sourceId ? 'Syncing selected demo feed.' : 'Syncing demo feeds.',
       current: 0,
       total: 1,
+      source: sourcesToSync[0]?.name,
     });
     await abortableDelay(520, signal);
     const now = new Date().toISOString();
     sources = sources.map((source) =>
-      source.enabled ? { ...source, lastSyncedAt: now } : source,
+      sourcesToSync.some((syncedSource) => syncedSource.id === source.id)
+        ? { ...source, lastSyncedAt: now }
+        : source,
     );
 
     return {
       userId: userId ?? 'demo-user',
-      sourceCount: sources.filter((source) => source.enabled).length,
+      sourceCount: sourcesToSync.length,
       discovered: 0,
       skippedDuplicates: 0,
       crawled: 0,

@@ -8,6 +8,38 @@ export interface StoryScore {
   confidence: number;
 }
 
+export interface ScoreComponent {
+  score: number;
+  reasoning: string;
+}
+
+export interface ThemeAlignmentScore extends ScoreComponent {
+  theme: string;
+}
+
+export interface ImpactScoreInputs {
+  consequenceScale: ScoreComponent;
+  downstreamEffects: ScoreComponent;
+  novelty: ScoreComponent;
+  urgency: ScoreComponent;
+  credibility: ScoreComponent;
+}
+
+export interface RelevanceScoreInputs {
+  themeAlignments: ThemeAlignmentScore[];
+  userSummaryAlignment: ScoreComponent;
+}
+
+export interface ScoreInputs {
+  impact: ImpactScoreInputs;
+  relevance: RelevanceScoreInputs;
+}
+
+export interface ScoreReasoning {
+  impact: string;
+  relevance: string;
+}
+
 export interface Article {
   id: string;
   title: string;
@@ -19,6 +51,8 @@ export interface Article {
   publishedAt: string;
   themes: Theme[];
   score: StoryScore;
+  scoreInputs?: ScoreInputs;
+  scoreReasoning?: ScoreReasoning;
   readingMinutes: number;
   url: string;
   isRead: boolean;

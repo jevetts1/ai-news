@@ -537,6 +537,8 @@ as $$
         'novelty', 50,
         'confidence', 80
       ),
+      'scoreInputs', article.raw_llm_output->'score_inputs',
+      'scoreReasoning', article.raw_llm_output->'score_reasoning',
       'readingMinutes', greatest(1, ceil(length(article.summary) / 900.0)::int),
       'url', article.url,
       'isRead', article.is_read,

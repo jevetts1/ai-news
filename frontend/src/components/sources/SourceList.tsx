@@ -1,5 +1,5 @@
-import { Check, Pencil, Power, Rss, Save, Trash2, X } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { Check, Pencil, Power, RefreshCw, Rss, Save, Trash2, X } from 'lucide-react';
+import { FormEvent, KeyboardEvent, MouseEvent, useState } from 'react';
 import type { NewSourceInput, RssSource } from '../../types/news';
 import { formatSyncTime } from '../../utils/formatters';
 import { ScoreMeter } from '../ui/ScoreMeter';
@@ -11,6 +11,10 @@ interface SourceListProps {
   onCategoryChange: (sourceId: string, categoryHint: string) => void;
   onUpdateSource: (sourceId: string, input: NewSourceInput) => Promise<void>;
   onDeleteSource: (sourceId: string) => Promise<void>;
+  onSelectSource: (sourceId: string) => void;
+  onSyncSource: (sourceId: string) => void;
+  syncingSourceId: string | null;
+  isSyncing: boolean;
 }
 
 const categoryOptions = (sourceCategories: string[], currentCategory: string) => [
@@ -32,6 +36,10 @@ const SourceCard = ({
   onCategoryChange,
   onUpdateSource,
   onDeleteSource,
+  onSelectSource,
+  onSyncSource,
+  syncingSourceId,
+  isSyncing,
 }: SourceCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(source.name);
@@ -39,6 +47,7 @@ const SourceCard = ({
   const [categoryHint, setCategoryHint] = useState(source.categoryHint);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const isParsing = syncingSourceId === source.id;
 
   const resetDraft = () => {
     setName(source.name);
@@ -82,6 +91,28 @@ const SourceCard = ({
     } finally {
       setIsDeleting(false);
     }
+  };
+
+  const openSourceFeed = () => onSelectSource(source.id);
+
+  const shouldIgnoreCardClick = (target: EventTarget | null) =>
+    target instanceof HTMLElement && Boolean(target.closest('button, a, input, select, textarea, label'));
+
+  const handleCardClick = (event: MouseEvent<HTMLElement>) => {
+    if (shouldIgnoreCardClick(event.target)) {
+      return;
+    }
+
+    openSourceFeed();
+  };
+
+  const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
+      return;
+    }
+
+    event.preventDefault();
+    openSourceFeed();
   };
 
   if (isEditing) {
@@ -141,43 +172,67 @@ const SourceCard = ({
   }
 
   return (
-    <article className="source-card" data-enabled={source.enabled}>
+    <article
+      className="source-card source-card--clickable"
+      data-enabled={source.enabled}
+      onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
+      role="button"
+      tabIndex={0}
+      aria-label={`View feed from ${source.name}`}
+    >
       <div className="source-card__header">
-        <div className="source-card__icon">
-          <Rss size={18} aria-hidden="true" />
-        </div>
-        <div>
-          <h2>{source.name}</h2>
-          <p>{source.url}</p>
+        <div className="source-card__main">
+          <div className="source-card__icon">
+            <Rss size={18} aria-hidden="true" />
+          </div>
+          <div>
+            <h2>{source.name}</h2>
+            <p>{source.url}</p>
+          </div>
         </div>
         <div className="source-card__actions">
           <button
             type="button"
-            className="icon-button"
+            className="source-action-button source-action-button--primary"
+            onClick={() => onSyncSource(source.id)}
+            disabled={isSyncing}
+            aria-label={`Parse ${source.name}`}
+            title="Parse this feed"
+          >
+            <RefreshCw size={17} aria-hidden="true" className={isParsing ? 'is-spinning' : undefined} />
+            {isParsing ? 'Parsing' : 'Parse'}
+          </button>
+          <button
+            type="button"
+            className="source-action-button"
             onClick={() => setIsEditing(true)}
             aria-label={`Edit ${source.name}`}
             title="Edit source"
           >
             <Pencil size={17} aria-hidden="true" />
+            Edit
           </button>
           <button
             type="button"
-            className="icon-button"
+            className="source-action-button"
             onClick={() => onToggleSource(source.id)}
             aria-label={`${source.enabled ? 'Disable' : 'Enable'} ${source.name}`}
             title={`${source.enabled ? 'Disable' : 'Enable'} feed`}
           >
             <Power size={17} aria-hidden="true" />
+            {source.enabled ? 'Pause' : 'Enable'}
           </button>
           <button
             type="button"
-            className="icon-button icon-button--danger"
+            className="source-action-button source-action-button--danger"
             onClick={handleDelete}
             disabled={isDeleting}
             aria-label={`Delete ${source.name}`}
             title="Delete source"
           >
             <Trash2 size={17} aria-hidden="true" />
+            Delete
           </button>
         </div>
       </div>
@@ -209,7 +264,7 @@ const SourceCard = ({
   );
 };
 
-export const SourceList = ({ sources, sourceCategories, onToggleSource, onCategoryChange, onUpdateSource, onDeleteSource }: SourceListProps) => (
+export const SourceList = ({ sources, sourceCategories, onToggleSource, onCategoryChange, onUpdateSource, onDeleteSource, onSelectSource, onSyncSource, syncingSourceId, isSyncing }: SourceListProps) => (
   <section className="source-list" aria-label="RSS source list">
     {sources.map((source) => (
       <SourceCard
@@ -220,6 +275,10 @@ export const SourceList = ({ sources, sourceCategories, onToggleSource, onCatego
         onCategoryChange={onCategoryChange}
         onUpdateSource={onUpdateSource}
         onDeleteSource={onDeleteSource}
+        onSelectSource={onSelectSource}
+        onSyncSource={onSyncSource}
+        syncingSourceId={syncingSourceId}
+        isSyncing={isSyncing}
       />
     ))}
   </section>

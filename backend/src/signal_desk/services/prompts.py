@@ -79,7 +79,6 @@ the user described by user_themes and user_relevance_notes.
 
 Structure the information like a concise online news article. The summary,
 why_it_matters, and what_to_watch fields may use lightweight Markdown formatting:
-short section headings with ## or ###, blank lines between short paragraphs, and bullet
-lists for scan-friendly signals. Use frequent newlines, often after each sentence or
-short paragraph. Do not include HTML.
+short section headings with ## or ###, blank lines between short paragraphs. 
+Use frequent newlines, often after each sentence or short paragraph. Do not include HTML.
 """.strip()

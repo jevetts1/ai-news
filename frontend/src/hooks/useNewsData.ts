@@ -30,6 +30,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncingHeadlines, setIsSyncingHeadlines] = useState(false);
+  const [syncingSourceId, setSyncingSourceId] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<SyncProgressEvent | null>(null);
   const [lastSyncResult, setLastSyncResult] = useState<FeedSyncResult | null>(null);
@@ -215,7 +216,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     );
   };
 
-  const syncFeeds = async () => {
+  const syncFeeds = async (sourceId?: string) => {
     if (isSyncing) {
       return;
     }
@@ -223,13 +224,14 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     const abortController = new AbortController();
     feedSyncAbortController.current = abortController;
     setIsSyncing(true);
+    setSyncingSourceId(sourceId ?? null);
     setSyncError(null);
     setSyncProgress({
-      jobId: 'starting-feed-sync',
+      jobId: sourceId ? 'starting-source-sync' : 'starting-feed-sync',
       mode: 'articles',
       status: 'running',
       phase: 'starting',
-      message: 'Starting feed sync.',
+      message: sourceId ? 'Starting source sync.' : 'Starting feed sync.',
       current: 0,
       total: 1,
     });
@@ -239,6 +241,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
         userId ?? undefined,
         abortController.signal,
         setSyncProgress,
+        sourceId,
       );
       setLastSyncResult(result);
       setLastSyncMode('articles');
@@ -255,6 +258,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
         feedSyncAbortController.current = null;
       }
       setIsSyncing(false);
+      setSyncingSourceId(null);
     }
   };
 
@@ -269,6 +273,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
       message: 'Canceling sync.',
     } : null);
     setIsSyncing(false);
+    setSyncingSourceId(null);
   };
 
   const syncHeadlines = async () => {
@@ -339,6 +344,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     isLoading,
     isSyncing,
     isSyncingHeadlines,
+    syncingSourceId,
     syncError,
     syncProgress,
     lastSyncResult,

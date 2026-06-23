@@ -3,8 +3,17 @@
 2. Include some sort of info on the failed parses. this is not too important rn.
 3. Show the previous headline if there is not updated one. make it obvious that it is outdated. also store all headlines in a headlines backlog tab, and don't just update one headline row with each sync.
 4. Include a non-AI powered feed. This is so users can still access the RSS feeds that they have subscribed to even if they don't want to sync/parse.
-5. In today's articles/backlog, make the sort more obvious, rather than lumping it in with the other basic filters. it should be at the top of the feed, underneath the statistics but to the side of the filter page. it should have a satisfying feel to switch between the different sorts: impact, relevance, oldest and newest. the ai powered ones (ipmact and relevance) should pop especially, like having a nice gradient colour when selected, matching the red and green that the bars have. 
-6. Ensure already parsed websites aren't crawled. Maybe have a limit on page errors: since crawling is happening from azure servers, crawls are likely to get botted. if this happens, mark feed as errored, and only parse directly from RSS feeds. then maybe after a set amount of time return to crawling again?
+5. In today's articles/backlog, make the sort more obvious, rather than lumping it in with the other basic filters. it should be at the top of the feed, underneath the statistics but to the side of the filter page. it should have a satisfying feel to switch between the different sorts: impact, relevance, oldest and newest. the ai powered ones (ipmact and relevance) should pop especially, like having a nice gradient colour when selected, matching the red and green that the bars have. [DONE]
+6. Ensure already parsed websites aren't crawled. Maybe have a limit on page errors: since crawling is happening from azure servers, crawls are likely to get botted. if this happens, mark feed as errored, and only parse directly from RSS feeds. then maybe after a set amount of time return to crawling again? 
     - On this, mark the source as "botted" or something like that in the feed so the user knows that the source is erroring. this will involve logging error messages from crawl4ai. we would also want to mark the RSS feed as "down" if it is ever removed, so we need to keep track of which errors are occurring and how often.
 7. Implement anti botting measures, fingerprinting, better browser naming, maybe connect vpn to the worker container.
 8. Give model cards an expiry date, say 30 days. so then users who forget they have set up sync feature dont waste their money forever. API key would expire and be deleted from the tables.
+9. Explanation of scores: store the raw ratings from each dimension and then calculate the impact and relevance scores in the front end. hovering over the scores should show a breakdown of each score. [DONE]
+10. Clicking on a source in the sources tab allows you to view the feed from that specific source. So the page would be very similar to the backlogs page, but only show one source. [DONE]
+10.5. Make the hovering over the source cleaner and less clunky.
+11. Have a subtitle for the preferences page explaining how it works. Make the save preferences button and div a bit cleaner.
+12. Fix the syncing notification coming up at weird times, e.g. after cancelling a new sync.
+13. Make it more obvious that syncing is saved?? maybe
+14. Add in ability to add non-rss sources too. Regular website article feeds that will be scraped one layer deep to extract articles from a news home page or something like that. 
+15. Add in time filter to backlog, set to and from ranges. but a clean and intuitive implementation unlike some websites which are either too granular or way too broad.
+16. have a raw RSS feed archive. useful for non-ai feed, and the user can also go back a re-parse them with better/different models if desired.

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, X, XCircle } from 'lucide-react';
+import { ArrowLeft, RefreshCw, X, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { InsightSummary } from './components/articles/InsightSummary';
+import { ArticleSortControl } from './components/filters/ArticleSortControl';
 import { NewsFilters } from './components/filters/NewsFilters';
 import { AppShell } from './components/layout/AppShell';
 import { InterestOnboarding } from './components/onboarding/InterestOnboarding';
@@ -81,6 +82,7 @@ const shouldRunAutomaticSync = (settings: ProfileSyncSettings, now = new Date())
 
 export const App = () => {
   const [activeView, setActiveView] = useState<View>('headlines');
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [isSyncSummaryDismissed, setIsSyncSummaryDismissed] = useState(false);
   const [hasUnsavedCustomization, setHasUnsavedCustomization] = useState(false);
   const [syncSettings, setSyncSettings] = useState<ProfileSyncSettings>(defaultSyncSettings);
@@ -104,6 +106,7 @@ export const App = () => {
     isLoading,
     isSyncing,
     isSyncingHeadlines,
+    syncingSourceId,
     syncError,
     syncProgress,
     lastSyncResult,
@@ -154,6 +157,24 @@ export const App = () => {
   );
   const needsSources = sources.length === 0;
   const needsLlm = llmProviders.length === 0 && llmConfig.status !== 'configured';
+  const selectedSource = useMemo(
+    () => sources.find((source) => source.id === selectedSourceId) ?? null,
+    [selectedSourceId, sources],
+  );
+  const selectedSourceArticles = useMemo(() => {
+    if (!selectedSource) {
+      return [];
+    }
+
+    return articlesWithSourceCategories
+      .filter(
+        (article) =>
+          article.sourceId === selectedSource.id ||
+          article.sourceName === selectedSource.name ||
+          article.sourceUrl === selectedSource.url,
+      )
+      .sort(byNewest);
+  }, [articlesWithSourceCategories, selectedSource]);
   const sourceCategoryOptions = useMemo(
     () => [...(interestProfile?.sourceCategories ?? [])].sort((first, second) => first.localeCompare(second)),
     [interestProfile],
@@ -181,6 +202,16 @@ export const App = () => {
     setFilters: setBacklogFilters,
     resetFilters: resetBacklogFilters,
   } = useArticleFilters(backlogArticles);
+  const {
+    filters: sourceFilters,
+    filteredArticles: filteredSourceArticles,
+    setFilters: setSourceFilters,
+    resetFilters: resetSourceFilters,
+  } = useArticleFilters(selectedSourceArticles);
+  const handleSelectSource = (sourceId: string) => {
+    setSelectedSourceId(sourceId);
+    resetSourceFilters();
+  };
   const syncSummary = syncError
     ? syncError
     : lastSyncResult
@@ -211,6 +242,12 @@ export const App = () => {
     });
   }, [user]);
 
+  useEffect(() => {
+    if (selectedSourceId && !selectedSource) {
+      setSelectedSourceId(null);
+    }
+  }, [selectedSource, selectedSourceId]);
+
   const confirmDiscardCustomization = () =>
     !hasUnsavedCustomization || window.confirm('Discard unsaved customization changes?');
 
@@ -221,6 +258,10 @@ export const App = () => {
 
     if (!confirmDiscardCustomization()) {
       return;
+    }
+
+    if (view !== 'sources') {
+      setSelectedSourceId(null);
     }
 
     setActiveView(view);
@@ -338,7 +379,7 @@ export const App = () => {
       <button
         type="button"
         className={`sync-action__button${isSyncing ? ' is-cancel' : ''}`}
-        onClick={isSyncing ? cancelFeedSync : syncFeeds}
+        onClick={isSyncing ? cancelFeedSync : () => void syncFeeds()}
       >
         {isSyncing ? <XCircle size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
         {isSyncing ? 'Cancel' : 'Sync'}
@@ -380,11 +421,18 @@ export const App = () => {
               onChange={setTodayFilters}
               onReset={resetTodayFilters}
             />
-            {isLoading ? (
-              <div className="loading-panel">Loading stories</div>
-            ) : (
-              <ArticleList articles={filteredTodaysArticles} onReadChange={setArticleRead} />
-            )}
+            <div className="feed-column">
+              <ArticleSortControl
+                value={todayFilters.sortBy}
+                resultCount={filteredTodaysArticles.length}
+                onChange={(sortBy) => setTodayFilters({ ...todayFilters, sortBy })}
+              />
+              {isLoading ? (
+                <div className="loading-panel">Loading stories</div>
+              ) : (
+                <ArticleList articles={filteredTodaysArticles} onReadChange={setArticleRead} />
+              )}
+            </div>
           </div>
         </>
       );
@@ -408,11 +456,18 @@ export const App = () => {
               onChange={setBacklogFilters}
               onReset={resetBacklogFilters}
             />
-            {isLoading ? (
-              <div className="loading-panel">Loading backlog</div>
-            ) : (
-              <ArticleList articles={filteredBacklogArticles} onReadChange={setArticleRead} />
-            )}
+            <div className="feed-column">
+              <ArticleSortControl
+                value={backlogFilters.sortBy}
+                resultCount={filteredBacklogArticles.length}
+                onChange={(sortBy) => setBacklogFilters({ ...backlogFilters, sortBy })}
+              />
+              {isLoading ? (
+                <div className="loading-panel">Loading backlog</div>
+              ) : (
+                <ArticleList articles={filteredBacklogArticles} onReadChange={setArticleRead} />
+              )}
+            </div>
           </div>
         </>
       );
@@ -438,6 +493,60 @@ export const App = () => {
     }
 
     if (activeView === 'sources') {
+      if (selectedSource) {
+        const sourceBackAction = (
+          <>
+            <button type="button" className="ghost-button" onClick={() => setSelectedSourceId(null)}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              All sources
+            </button>
+            <button
+              type="button"
+              className="sync-action__button"
+              onClick={() => void syncFeeds(selectedSource.id)}
+              disabled={isSyncing || isSyncingHeadlines}
+            >
+              <RefreshCw size={17} aria-hidden="true" className={syncingSourceId === selectedSource.id ? 'is-spinning' : undefined} />
+              {syncingSourceId === selectedSource.id ? 'Parsing' : 'Parse feed'}
+            </button>
+          </>
+        );
+
+        return (
+          <>
+            <PageHeader
+              eyebrow="Source feed"
+              title={selectedSource.name}
+              description={`Parsed stories from ${selectedSource.name}, searchable and sortable without mixing in other feeds.`}
+              actions={sourceBackAction}
+            />
+            <InsightSummary articles={selectedSourceArticles} sources={[selectedSource]} />
+            <div className="dashboard-grid">
+              <NewsFilters
+                filters={sourceFilters}
+                resultCount={filteredSourceArticles.length}
+                sourceCategories={sourceCategoryOptions}
+                themes={themeOptions}
+                onChange={setSourceFilters}
+                onReset={resetSourceFilters}
+              />
+              <div className="feed-column">
+                <ArticleSortControl
+                  value={sourceFilters.sortBy}
+                  resultCount={filteredSourceArticles.length}
+                  onChange={(sortBy) => setSourceFilters({ ...sourceFilters, sortBy })}
+                />
+                {isLoading ? (
+                  <div className="loading-panel">Loading source feed</div>
+                ) : (
+                  <ArticleList articles={filteredSourceArticles} onReadChange={setArticleRead} />
+                )}
+              </div>
+            </div>
+          </>
+        );
+      }
+
       return (
         <>
           <PageHeader
@@ -454,6 +563,10 @@ export const App = () => {
               onCategoryChange={updateSourceCategory}
               onUpdateSource={updateSource}
               onDeleteSource={deleteSource}
+              onSelectSource={handleSelectSource}
+              onSyncSource={(sourceId) => void syncFeeds(sourceId)}
+              syncingSourceId={syncingSourceId}
+              isSyncing={isSyncing || isSyncingHeadlines}
             />
           </div>
         </>

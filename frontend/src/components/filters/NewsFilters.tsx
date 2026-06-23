@@ -53,16 +53,6 @@ export const NewsFilters = ({ filters, resultCount, sourceCategories, themes, on
         </label>
 
         <label>
-          Sort
-          <select value={filters.sortBy} onChange={(event) => update('sortBy', event.target.value as NewsFiltersType['sortBy'])}>
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="impact">Overall impact</option>
-            <option value="relevance">Relevance to you</option>
-          </select>
-        </label>
-
-        <label>
           Read state
           <select value={filters.readFilter} onChange={(event) => update('readFilter', event.target.value as NewsFiltersType['readFilter'])}>
             <option value="all">All stories</option>

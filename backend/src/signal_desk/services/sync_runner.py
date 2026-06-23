@@ -135,7 +135,13 @@ class SyncJobRunner:
         except ValueError as error:
             raise RuntimeError("Stored LLM credential could not be decrypted.") from error
 
-        sources = await self._repository.list_enabled_feed_sources(request.user_id)
+        if request.source_id:
+            source = await self._repository.get_feed_source(request.user_id, request.source_id)
+            if source is None:
+                raise RuntimeError("Selected feed source was not found.")
+            sources = [source]
+        else:
+            sources = await self._repository.list_enabled_feed_sources(request.user_id)
         preferences = await self._repository.get_user_preferences(request.user_id)
         llm = UserLlmConfig(
             base_url=credential.base_url,
@@ -163,7 +169,7 @@ class SyncJobRunner:
             progress,
             status="running",
             phase="preparing",
-            message=f"Preparing {len(sources)} enabled feeds.",
+            message=f"Preparing {len(sources)} {'feed' if request.source_id else 'enabled feeds'}.",
             current=0,
             total=total_work,
         )

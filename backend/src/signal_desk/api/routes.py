@@ -75,7 +75,16 @@ async def run_feed_sync(
             detail="Stored LLM credential could not be decrypted.",
         ) from error
 
-    sources = await repository.list_enabled_feed_sources(request.user_id)
+    if request.source_id:
+        source = await repository.get_feed_source(request.user_id, request.source_id)
+        if source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Selected feed source was not found.",
+            )
+        sources = [source]
+    else:
+        sources = await repository.list_enabled_feed_sources(request.user_id)
     preferences = await repository.get_user_preferences(request.user_id)
     llm = UserLlmConfig(
         base_url=credential.base_url,
@@ -92,7 +101,7 @@ async def run_feed_sync(
         progress,
         status="running",
         phase="preparing",
-        message=f"Preparing {len(sources)} enabled feeds.",
+        message=f"Preparing {len(sources)} {'feed' if request.source_id else 'enabled feeds'}.",
         current=0,
         total=total_work,
     )
@@ -195,6 +204,7 @@ def _sync_job_request_payload(request: FeedSyncRequest) -> dict[str, object]:
     return {
         "user_id": user_id,
         "provider_label": request.provider_label,
+        "source_id": request.source_id,
         "limit_per_source": request.limit_per_source,
     }
 

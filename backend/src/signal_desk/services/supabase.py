@@ -81,6 +81,28 @@ class NewsRepository:
             for row in result.data
         ]
 
+    async def get_feed_source(self, user_id: str, source_id: str) -> FeedSource | None:
+        result = (
+            self._supabase.service_client.table("feed_sources")
+            .select("id,user_id,title,feed_url,category_hint,enabled")
+            .eq("user_id", user_id)
+            .eq("id", source_id)
+            .limit(1)
+            .execute()
+        )
+        if not result.data:
+            return None
+
+        row = result.data[0]
+        return FeedSource(
+            id=row.get("id"),
+            user_id=row["user_id"],
+            title=row.get("title"),
+            feed_url=row["feed_url"],
+            category_hint=row.get("category_hint"),
+            enabled=bool(row.get("enabled", True)),
+        )
+
     async def get_user_preferences(self, user_id: str) -> UserPreferences:
         result = (
             self._supabase.service_client.table("user_interest_profiles")
