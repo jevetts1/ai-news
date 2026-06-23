@@ -1,5 +1,6 @@
 import { Activity, Clock, History, Target } from 'lucide-react';
 import type { SortOption } from '../../types/news';
+import { formatCompactNumber } from '../../utils/formatters';
 
 interface ArticleSortControlProps {
   value: SortOption;
@@ -24,7 +25,7 @@ export const ArticleSortControl = ({ value, resultCount, onChange }: ArticleSort
   <section className="article-sort" aria-label="Sort articles">
     <div className="article-sort__header">
       <span className="eyebrow">Sort feed</span>
-      <strong>{resultCount} visible</strong>
+      <strong>{formatCompactNumber(resultCount)} visible</strong>
     </div>
     <div className="article-sort__options" role="radiogroup" aria-label="Article sort order">
       {sortOptions.map(({ value: optionValue, label, detail, icon: Icon, tone }) => (

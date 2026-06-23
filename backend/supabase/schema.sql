@@ -30,6 +30,8 @@ create table if not exists public.user_llm_credentials (
   model text not null,
   encrypted_api_key text not null,
   masked_api_key text not null,
+  input_token_cost_per_million numeric(12, 6),
+  output_token_cost_per_million numeric(12, 6),
   is_active boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -81,6 +83,7 @@ create table if not exists public.daily_briefings (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   briefing_date date not null,
+  briefing_category text not null default '',
   headline text not null,
   summary text not null,
   why_it_matters text not null,
@@ -89,7 +92,7 @@ create table if not exists public.daily_briefings (
   llm_model text not null,
   prompt_version text not null,
   created_at timestamptz not null default now(),
-  unique (user_id, briefing_date)
+  unique (user_id, briefing_date, briefing_category)
 );
 
 create table if not exists public.sync_jobs (

@@ -1,5 +1,5 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Plus, Save, Trash2 } from 'lucide-react';
 import { MINIMUM_INTERESTS, defaultNewsInterests } from '../../data/defaultInterests';
 import type { UserInterestProfile } from '../../types/preferences';
 
@@ -44,6 +44,7 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
     () => themes.filter((theme) => !defaultNewsInterests.includes(theme)),
     [themes],
   );
+  const remainingThemeCount = Math.max(MINIMUM_INTERESTS - themes.length, 0);
   const hasUnsavedChanges = useMemo(
     () =>
       summary !== profile.interestSummary ||
@@ -117,8 +118,10 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
   return (
     <form className="customization-layout" onSubmit={handleSubmit}>
       <header className="customization-actions customization-actions--top customization-panel--wide">
-        <div>
-          <span>{themes.length} themes selected</span>
+        <div className="customization-actions__copy">
+          <span>Preferences</span>
+          <h2>Shape how Signal Desk scores your feed</h2>
+          <p>Themes affect article relevance, source groups create separate brief tabs, and notes give the model extra context when ranking stories.</p>
           {hasUnsavedChanges ? (
             <p className="customization-warning" role="alert">
               <AlertTriangle size={15} aria-hidden="true" />
@@ -127,6 +130,7 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
           ) : null}
         </div>
         <button type="submit" className="primary-button" disabled={!canSave || isSaving}>
+          <Save size={16} aria-hidden="true" />
           {isSaving ? 'Saving' : 'Save preferences'}
         </button>
       </header>
@@ -135,7 +139,10 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
         <div className="customization-panel__header">
           <span className="eyebrow">Themes</span>
           <h2>Scoring interests</h2>
-          <p>{Math.max(MINIMUM_INTERESTS - themes.length, 0)} more required</p>
+          <p className="customization-theme-count">
+            <span>{themes.length} themes selected</span>
+            {remainingThemeCount > 0 ? <strong>{remainingThemeCount} more required</strong> : null}
+          </p>
         </div>
 
         <div className="interest-grid" aria-label="Available themes">

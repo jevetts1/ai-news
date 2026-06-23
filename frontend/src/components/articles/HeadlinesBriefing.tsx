@@ -103,8 +103,8 @@ export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps
   if (!leadHeadline) {
     return (
       <EmptyState
-        title="No headlines yet"
-        description="Once today has parsed articles, the highest-impact stories will appear here."
+        title="No brief yet"
+        description="Once matching parsed articles are available, the brief references will appear here."
       />
     );
   }
@@ -118,7 +118,7 @@ export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps
   const strongestSignals = references.slice(0, 3);
 
   return (
-    <section className="headlines-briefing" aria-label="Today's headlines briefing">
+    <section className="headlines-briefing" aria-label="Today's brief">
       <article className="ai-briefing">
         <div className="lead-headline__meta">
           <span>

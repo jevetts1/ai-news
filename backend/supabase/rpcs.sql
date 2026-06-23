@@ -23,8 +23,15 @@ alter table public.articles add column if not exists published_at timestamptz;
 alter table public.articles add column if not exists is_read boolean not null default false;
 alter table public.user_interest_profiles add column if not exists source_categories text[] not null default '{}';
 alter table public.daily_briefings add column if not exists article_references jsonb not null default '[]'::jsonb;
+alter table public.daily_briefings add column if not exists briefing_category text not null default '';
 alter table public.user_llm_credentials add column if not exists is_active boolean not null default false;
+alter table public.user_llm_credentials add column if not exists input_token_cost_per_million numeric(12, 6);
+alter table public.user_llm_credentials add column if not exists output_token_cost_per_million numeric(12, 6);
 alter table public.user_llm_credentials drop constraint if exists user_llm_credentials_user_id_provider_label_key;
+alter table public.daily_briefings drop constraint if exists daily_briefings_user_id_briefing_date_key;
+alter table public.daily_briefings drop constraint if exists daily_briefings_user_id_briefing_date_briefing_category_key;
+alter table public.daily_briefings add constraint daily_briefings_user_id_briefing_date_briefing_category_key
+  unique (user_id, briefing_date, briefing_category);
 
 create table if not exists public.user_sync_preferences (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -584,6 +591,8 @@ as $$
         'baseUrl', credential.base_url,
         'modelName', credential.model,
         'apiKeyPreview', credential.masked_api_key,
+        'inputTokenCostPerMillion', credential.input_token_cost_per_million,
+        'outputTokenCostPerMillion', credential.output_token_cost_per_million,
         'isActive', credential.is_active,
         'status', 'configured',
         'updatedAt', credential.updated_at,
@@ -596,6 +605,8 @@ as $$
           'totalTokens', coalesce(stats.total_tokens, 0),
           'averageLatencyMs', coalesce(stats.average_latency_ms, 0),
           'lastUsedAt', stats.last_used_at,
+          'firstUsedAt', stats.first_used_at,
+          'activeUsageDays', coalesce(stats.active_usage_days, 0),
           'articleParseRequests', coalesce(stats.article_parse_requests, 0),
           'briefingRequests', coalesce(stats.briefing_requests, 0)
         )
@@ -611,6 +622,8 @@ as $$
           coalesce(sum(nullif(event.total_tokens, 0)), sum(event.prompt_tokens + event.completion_tokens), 0)::int as total_tokens,
           coalesce(round(avg(event.latency_ms)), 0)::int as average_latency_ms,
           max(event.created_at) as last_used_at,
+          min(event.created_at) as first_used_at,
+          count(distinct date(event.created_at))::int as active_usage_days,
           count(*) filter (where event.operation = 'article_parse')::int as article_parse_requests,
           count(*) filter (where event.operation = 'daily_briefing')::int as briefing_requests
         from public.llm_usage_events event
@@ -637,6 +650,8 @@ as $$
       'baseUrl', '',
       'modelName', '',
       'apiKeyPreview', '',
+      'inputTokenCostPerMillion', null,
+      'outputTokenCostPerMillion', null,
       'isActive', false,
       'status', 'not_configured',
       'updatedAt', null,
@@ -649,6 +664,8 @@ as $$
         'totalTokens', 0,
         'averageLatencyMs', 0,
         'lastUsedAt', null,
+        'firstUsedAt', null,
+        'activeUsageDays', 0,
         'articleParseRequests', 0,
         'briefingRequests', 0
       )
@@ -669,6 +686,8 @@ as $$
       'baseUrl', credential.base_url,
       'modelName', credential.model,
       'apiKeyPreview', credential.masked_api_key,
+      'inputTokenCostPerMillion', credential.input_token_cost_per_million,
+      'outputTokenCostPerMillion', credential.output_token_cost_per_million,
       'isActive', credential.is_active,
       'status', 'configured',
       'updatedAt', credential.updated_at,
@@ -681,6 +700,8 @@ as $$
         'totalTokens', coalesce(stats.total_tokens, 0),
         'averageLatencyMs', coalesce(stats.average_latency_ms, 0),
         'lastUsedAt', stats.last_used_at,
+        'firstUsedAt', stats.first_used_at,
+        'activeUsageDays', coalesce(stats.active_usage_days, 0),
         'articleParseRequests', coalesce(stats.article_parse_requests, 0),
         'briefingRequests', coalesce(stats.briefing_requests, 0)
       )
@@ -697,6 +718,8 @@ as $$
       coalesce(sum(nullif(event.total_tokens, 0)), sum(event.prompt_tokens + event.completion_tokens), 0)::int as total_tokens,
       coalesce(round(avg(event.latency_ms)), 0)::int as average_latency_ms,
       max(event.created_at) as last_used_at,
+      min(event.created_at) as first_used_at,
+      count(distinct date(event.created_at))::int as active_usage_days,
       count(*) filter (where event.operation = 'article_parse')::int as article_parse_requests,
       count(*) filter (where event.operation = 'daily_briefing')::int as briefing_requests
     from public.llm_usage_events event
@@ -742,11 +765,15 @@ begin
 end;
 $$;
 
+drop function if exists public.update_llm_provider(uuid, text, text, text);
+
 create or replace function public.update_llm_provider(
   p_credential_id uuid,
   p_provider_label text,
   p_base_url text,
-  p_model text
+  p_model text,
+  p_input_token_cost_per_million numeric default null,
+  p_output_token_cost_per_million numeric default null
 )
 returns jsonb
 language plpgsql
@@ -763,6 +790,8 @@ begin
     provider_label = nullif(trim(coalesce(p_provider_label, '')), ''),
     base_url = trim(p_base_url),
     model = trim(p_model),
+    input_token_cost_per_million = p_input_token_cost_per_million,
+    output_token_cost_per_million = p_output_token_cost_per_million,
     updated_at = now()
   where user_id = auth.uid() and id = p_credential_id;
 
@@ -812,7 +841,8 @@ end;
 $$;
 
 create or replace function public.get_daily_briefing(
-  p_briefing_date date default current_date
+  p_briefing_date date default current_date,
+  p_briefing_category text default ''
 )
 returns jsonb
 language sql
@@ -823,6 +853,7 @@ as $$
     (
       select jsonb_build_object(
         'date', briefing_date,
+        'category', briefing_category,
         'headline', headline,
         'summary', summary,
         'whyItMatters', why_it_matters,
@@ -834,6 +865,7 @@ as $$
       from public.daily_briefings
       where user_id = auth.uid()
         and briefing_date = p_briefing_date
+        and briefing_category = coalesce(nullif(trim(p_briefing_category), ''), '')
     ),
     'null'::jsonb
   );

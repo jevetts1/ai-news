@@ -92,7 +92,7 @@ export const ProfilePage = ({
             >
               <Icon size={17} aria-hidden="true" />
               {tab.label}
-              {tab.id === 'llm' && needsLlm ? <span>Required</span> : null}
+              {tab.id === 'llm' && needsLlm ? <span>Action required</span> : null}
             </button>
           );
         })}

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  CircleDollarSign,
   Eye,
   EyeOff,
   KeyRound,
@@ -19,7 +20,7 @@ import type {
   LlmProviderStats,
   LlmProviderUpdateInput,
 } from '../../types/news';
-import { formatSyncTime } from '../../utils/formatters';
+import { formatCompactNumber, formatSyncTime } from '../../utils/formatters';
 
 interface LlmManagementProps {
   config: LlmProviderConfig;
@@ -39,17 +40,38 @@ const emptyStats: LlmProviderStats = {
   totalTokens: 0,
   averageLatencyMs: 0,
   lastUsedAt: null,
+  firstUsedAt: null,
+  activeUsageDays: 0,
   articleParseRequests: 0,
   briefingRequests: 0,
 };
 
 const formatNumber = (value: number) => new Intl.NumberFormat().format(value);
+const formatCost = (value: number) => new Intl.NumberFormat(undefined, {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: value > 0 && value < 0.01 ? 4 : 2,
+  maximumFractionDigits: value > 0 && value < 0.01 ? 4 : 2,
+}).format(value);
+const parseOptionalCost = (value: string) => {
+  const trimmedValue = value.trim();
+
+  if (!trimmedValue) {
+    return null;
+  }
+
+  const parsedValue = Number(trimmedValue);
+  return Number.isFinite(parsedValue) && parsedValue >= 0 ? parsedValue : null;
+};
+const formatCostInputValue = (value: number | null) => value === null ? '' : String(value);
 
 export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate, onDelete }: LlmManagementProps) => {
   const [providerLabel, setProviderLabel] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [modelName, setModelName] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [inputTokenCost, setInputTokenCost] = useState('');
+  const [outputTokenCost, setOutputTokenCost] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedProviderId, setSelectedProviderId] = useState(config.id);
@@ -58,6 +80,8 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
   const [editBaseUrl, setEditBaseUrl] = useState('');
   const [editModelName, setEditModelName] = useState('');
   const [editApiKey, setEditApiKey] = useState('');
+  const [editInputTokenCost, setEditInputTokenCost] = useState('');
+  const [editOutputTokenCost, setEditOutputTokenCost] = useState('');
   const [showEditApiKey, setShowEditApiKey] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -70,6 +94,11 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
   const successRate = stats.totalRequests
     ? Math.round((stats.successfulRequests / stats.totalRequests) * 100)
     : 0;
+  const inputCostPerMillion = selectedProvider.inputTokenCostPerMillion ?? 0;
+  const outputCostPerMillion = selectedProvider.outputTokenCostPerMillion ?? 0;
+  const hasPricing = selectedProvider.inputTokenCostPerMillion !== null || selectedProvider.outputTokenCostPerMillion !== null;
+  const totalCost = (stats.inputTokens / 1_000_000) * inputCostPerMillion + (stats.outputTokens / 1_000_000) * outputCostPerMillion;
+  const averageDailyCost = stats.activeUsageDays > 0 ? totalCost / stats.activeUsageDays : 0;
 
   useEffect(() => {
     setSelectedProviderId(config.id);
@@ -81,9 +110,18 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
       setEditBaseUrl(selectedProvider.baseUrl);
       setEditModelName(selectedProvider.modelName);
       setEditApiKey('');
+      setEditInputTokenCost(formatCostInputValue(selectedProvider.inputTokenCostPerMillion));
+      setEditOutputTokenCost(formatCostInputValue(selectedProvider.outputTokenCostPerMillion));
       setShowEditApiKey(false);
     }
-  }, [isEditingProvider, selectedProvider.baseUrl, selectedProvider.modelName, selectedProvider.providerLabel]);
+  }, [
+    isEditingProvider,
+    selectedProvider.baseUrl,
+    selectedProvider.inputTokenCostPerMillion,
+    selectedProvider.modelName,
+    selectedProvider.outputTokenCostPerMillion,
+    selectedProvider.providerLabel,
+  ]);
 
   const canSave = useMemo(
     () =>
@@ -110,11 +148,20 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
     }
 
     setIsSaving(true);
-    await onSave({ providerLabel, baseUrl, modelName, apiKey });
+    await onSave({
+      providerLabel,
+      baseUrl,
+      modelName,
+      apiKey,
+      inputTokenCostPerMillion: parseOptionalCost(inputTokenCost),
+      outputTokenCostPerMillion: parseOptionalCost(outputTokenCost),
+    });
     setProviderLabel('');
     setBaseUrl('');
     setModelName('');
     setApiKey('');
+    setInputTokenCost('');
+    setOutputTokenCost('');
     setShowApiKey(false);
     setIsSaving(false);
   };
@@ -133,6 +180,8 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
         baseUrl: editBaseUrl,
         modelName: editModelName,
         apiKey: editApiKey.trim() || undefined,
+        inputTokenCostPerMillion: parseOptionalCost(editInputTokenCost),
+        outputTokenCostPerMillion: parseOptionalCost(editOutputTokenCost),
       });
       setIsEditingProvider(false);
       setEditApiKey('');
@@ -232,6 +281,42 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
           </div>
         </label>
 
+        <div className="llm-pricing-fields" aria-label="Optional token pricing">
+          <div className="llm-pricing-fields__header">
+            <span>Optional token pricing</span>
+            <small>Leave blank to skip cost tracking.</small>
+          </div>
+          <label>
+            Input cost / 1M
+            <div className="input-with-icon">
+              <CircleDollarSign size={17} aria-hidden="true" />
+              <input
+                value={inputTokenCost}
+                onChange={(event) => setInputTokenCost(event.target.value)}
+                placeholder="e.g. 0.15"
+                type="number"
+                min="0"
+                step="0.0001"
+              />
+            </div>
+          </label>
+
+          <label>
+            Output cost / 1M
+            <div className="input-with-icon">
+              <CircleDollarSign size={17} aria-hidden="true" />
+              <input
+                value={outputTokenCost}
+                onChange={(event) => setOutputTokenCost(event.target.value)}
+                placeholder="e.g. 0.60"
+                type="number"
+                min="0"
+                step="0.0001"
+              />
+            </div>
+          </label>
+        </div>
+
         <button type="submit" className="primary-button" disabled={!canSave || isSaving}>
           <CheckCircle2 size={16} aria-hidden="true" />
           {isSaving ? 'Adding model' : 'Add new model'}
@@ -242,7 +327,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
         <section className="model-card-grid" aria-label="Saved model providers">
           {providers.length === 0 ? (
             <div className="llm-status">
-              <div className="llm-status__badge" data-configured="false">Not configured</div>
+              <div className="llm-status__badge" data-configured="false">Action required</div>
               <p className="llm-empty-copy">Save an endpoint to create your first model card.</p>
             </div>
           ) : (
@@ -264,8 +349,8 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
                   <b>{provider.modelName}</b>
                   <small>{provider.baseUrl}</small>
                   <span className="model-card__stats">
-                    <span>{formatNumber(providerStats.totalRequests)} requests</span>
-                    <span>{formatNumber(providerStats.totalTokens)} tokens</span>
+                    <span>{formatCompactNumber(providerStats.totalRequests)} requests</span>
+                    <span>{formatCompactNumber(providerStats.totalTokens)} tokens</span>
                   </span>
                 </button>
               );
@@ -277,7 +362,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
           <div className="llm-detail__header">
             <div>
               <div className="llm-status__badge" data-configured={selectedProvider.status === 'configured'}>
-                {selectedProvider.isActive ? 'Active provider' : selectedProvider.status === 'configured' ? 'Saved provider' : 'Not configured'}
+                {selectedProvider.isActive ? 'Active provider' : selectedProvider.status === 'configured' ? 'Saved provider' : 'Action required'}
               </div>
               <h2>{selectedProvider.providerLabel || 'No provider selected'}</h2>
               <p>{selectedProvider.modelName || 'No model selected'}</p>
@@ -366,6 +451,32 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
                   </button>
                 </div>
               </label>
+              <div className="llm-edit-form__pricing-note">
+                <span>Optional token pricing</span>
+                <small>Leave either field blank to treat that side as zero cost.</small>
+              </div>
+              <label>
+                Input cost / 1M
+                <input
+                  value={editInputTokenCost}
+                  onChange={(event) => setEditInputTokenCost(event.target.value)}
+                  placeholder="Optional"
+                  type="number"
+                  min="0"
+                  step="0.0001"
+                />
+              </label>
+              <label>
+                Output cost / 1M
+                <input
+                  value={editOutputTokenCost}
+                  onChange={(event) => setEditOutputTokenCost(event.target.value)}
+                  placeholder="Optional"
+                  type="number"
+                  min="0"
+                  step="0.0001"
+                />
+              </label>
               <div className="llm-edit-form__actions">
                 <button type="submit" className="primary-button" disabled={!canUpdate || isUpdating}>
                   <Save size={16} aria-hidden="true" />
@@ -391,7 +502,36 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
             <div><span>Briefings</span><strong>{formatNumber(stats.briefingRequests)}</strong></div>
           </div>
 
+          <div className="llm-cost-panel">
+            <div className="llm-cost-panel__header">
+              <span className="eyebrow">Cost</span>
+              <h3>Token spend</h3>
+            </div>
+            <div className="llm-cost-grid">
+              <div>
+                <span>Total cost</span>
+                <strong>{hasPricing ? formatCost(totalCost) : 'Add pricing'}</strong>
+              </div>
+              <div>
+                <span>Average / day</span>
+                <strong>{hasPricing && stats.activeUsageDays > 0 ? formatCost(averageDailyCost) : 'No usage yet'}</strong>
+              </div>
+              <div>
+                <span>Average / sync</span>
+                <strong>Not tracked</strong>
+              </div>
+            </div>
+          </div>
+
           <dl>
+            <div>
+              <dt>Pricing</dt>
+              <dd>
+                {hasPricing
+                  ? `${formatCost(inputCostPerMillion)} input / 1M, ${formatCost(outputCostPerMillion)} output / 1M`
+                  : 'No token pricing saved'}
+              </dd>
+            </div>
             <div>
               <dt>Base URL</dt>
               <dd>{selectedProvider.baseUrl || 'No endpoint saved'}</dd>

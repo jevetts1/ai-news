@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, X, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
+import { TopHeadlines } from './components/articles/TopHeadlines';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { InsightSummary } from './components/articles/InsightSummary';
 import { ArticleSortControl } from './components/filters/ArticleSortControl';
@@ -19,10 +20,52 @@ import { useUserInterests } from './hooks/useUserInterests';
 import { defaultNewsThemes } from './data/defaultInterests';
 import { newsApi } from './services/newsApi';
 import { isSupabaseConfigured } from './services/supabaseClient';
-import type { AutoSyncMode, ProfileSyncSettings } from './types/news';
+import type { AutoSyncMode, BriefingFocus, DailyBriefing, ProfileSyncSettings } from './types/news';
 import { byImpact, byNewest, isArticleFromToday } from './utils/articleDates';
+import { formatCompactNumber } from './utils/formatters';
 
-type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'profile';
+type View = 'headlines' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
+
+const briefTabAll = '';
+const views: View[] = ['headlines', 'brief', 'today', 'backlog', 'sources', 'profile'];
+const persistedViewKey = 'signal-desk-view-state';
+
+const isView = (value: unknown): value is View =>
+  typeof value === 'string' && views.includes(value as View);
+
+const appHistoryState = (view: View, sourceId: string | null = null) => ({
+  signalDeskView: view,
+  signalDeskSourceId: sourceId,
+});
+
+const readPersistedViewState = (): { view: View; sourceId: string | null } => {
+  try {
+    const parsedState = JSON.parse(window.localStorage.getItem(persistedViewKey) ?? '{}') as Record<string, unknown>;
+    return {
+      view: isView(parsedState.view) ? parsedState.view : 'headlines',
+      sourceId: typeof parsedState.sourceId === 'string' ? parsedState.sourceId : null,
+    };
+  } catch {
+    return { view: 'headlines', sourceId: null };
+  }
+};
+
+const sortBriefArticles = (focus: BriefingFocus) => (first: { score: { impact: number; relevance: number } }, second: { score: { impact: number; relevance: number } }) => {
+  if (focus === 'impact') {
+    return second.score.impact - first.score.impact || second.score.relevance - first.score.relevance;
+  }
+
+  if (focus === 'relevance') {
+    return second.score.relevance - first.score.relevance || second.score.impact - first.score.impact;
+  }
+
+  return (second.score.impact + second.score.relevance) - (first.score.impact + first.score.relevance);
+};
+
+const isArticleFromLastWeek = (publishedAt: string, now = new Date()) => {
+  const publishedDate = new Date(publishedAt);
+  return !Number.isNaN(publishedDate.getTime()) && now.getTime() - publishedDate.getTime() <= 7 * 24 * 60 * 60 * 1000;
+};
 
 const defaultSyncSettings: ProfileSyncSettings = {
   automaticSyncEnabled: false,
@@ -81,8 +124,11 @@ const shouldRunAutomaticSync = (settings: ProfileSyncSettings, now = new Date())
 };
 
 export const App = () => {
-  const [activeView, setActiveView] = useState<View>('headlines');
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<View>(() => readPersistedViewState().view);
+  const [activeBriefCategory, setActiveBriefCategory] = useState(briefTabAll);
+  const [briefingFocus, setBriefingFocus] = useState<BriefingFocus>('impact');
+  const [categoryBriefings, setCategoryBriefings] = useState<Record<string, DailyBriefing | null>>({});
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(() => readPersistedViewState().sourceId);
   const [isSyncSummaryDismissed, setIsSyncSummaryDismissed] = useState(false);
   const [hasUnsavedCustomization, setHasUnsavedCustomization] = useState(false);
   const [syncSettings, setSyncSettings] = useState<ProfileSyncSettings>(defaultSyncSettings);
@@ -147,9 +193,18 @@ export const App = () => {
     () => articlesWithSourceCategories.filter((article) => !isArticleFromToday(article)).sort(byNewest),
     [articlesWithSourceCategories],
   );
+  const briefArticles = useMemo(() => {
+    const categoryArticles = activeBriefCategory
+      ? articlesWithSourceCategories.filter(
+          (article) => article.sourceCategory === activeBriefCategory || article.themes.includes(activeBriefCategory),
+        )
+      : todaysArticles;
+
+    return [...categoryArticles].sort(sortBriefArticles(briefingFocus)).slice(0, 8);
+  }, [activeBriefCategory, articlesWithSourceCategories, briefingFocus, todaysArticles]);
   const headlineArticles = useMemo(
-    () => [...todaysArticles].sort(byImpact).slice(0, 6),
-    [todaysArticles],
+    () => articlesWithSourceCategories.filter((article) => isArticleFromLastWeek(article.publishedAt)).sort(byImpact).slice(0, 10),
+    [articlesWithSourceCategories],
   );
   const todaysUnreadCount = useMemo(
     () => todaysArticles.filter((article) => !article.isRead).length,
@@ -178,6 +233,11 @@ export const App = () => {
   const sourceCategoryOptions = useMemo(
     () => [...(interestProfile?.sourceCategories ?? [])].sort((first, second) => first.localeCompare(second)),
     [interestProfile],
+  );
+  const selectedBriefing = activeBriefCategory ? categoryBriefings[activeBriefCategory] ?? null : dailyBriefing;
+  const briefTabs = useMemo(
+    () => [briefTabAll, ...sourceCategoryOptions],
+    [sourceCategoryOptions],
   );
   const themeOptions = useMemo(
     () => [
@@ -211,11 +271,17 @@ export const App = () => {
   const handleSelectSource = (sourceId: string) => {
     setSelectedSourceId(sourceId);
     resetSourceFilters();
+
+    if (activeView === 'sources') {
+      window.history.pushState(appHistoryState('sources', sourceId), '', window.location.href);
+    }
   };
   const syncSummary = syncError
     ? syncError
     : lastSyncResult
-      ? `${lastSyncMode === 'headlines' ? 'Built briefing after syncing' : 'Synced'} ${lastSyncResult.sourceCount} feeds. Parsed ${lastSyncResult.parsed} new articles${lastSyncResult.failures.length > 0 ? `, ${lastSyncResult.failures.length} failed` : ''}.`
+      ? lastSyncMode === 'headlines' && lastSyncResult.sourceCount === 0
+        ? `Built briefing from existing articles${lastSyncResult.failures.length > 0 ? `, ${lastSyncResult.failures.length} failed` : ''}.`
+        : `${lastSyncMode === 'headlines' ? 'Built briefing after syncing' : 'Synced'} ${formatCompactNumber(lastSyncResult.sourceCount)} feeds. Parsed ${formatCompactNumber(lastSyncResult.parsed)} new articles${lastSyncResult.failures.length > 0 ? `, ${formatCompactNumber(lastSyncResult.failures.length)} failed` : ''}.`
       : null;
 
   useEffect(() => {
@@ -248,6 +314,39 @@ export const App = () => {
     }
   }, [selectedSource, selectedSourceId]);
 
+  useEffect(() => {
+    window.localStorage.setItem(persistedViewKey, JSON.stringify({
+      view: activeView,
+      sourceId: activeView === 'sources' ? selectedSourceId : null,
+    }));
+  }, [activeView, selectedSourceId]);
+
+  useEffect(() => {
+    if (activeBriefCategory && !sourceCategoryOptions.includes(activeBriefCategory)) {
+      setActiveBriefCategory(briefTabAll);
+    }
+  }, [activeBriefCategory, sourceCategoryOptions]);
+
+  useEffect(() => {
+    if (!isAuthenticated || sourceCategoryOptions.length === 0) {
+      setCategoryBriefings({});
+      return;
+    }
+
+    let isMounted = true;
+    Promise.all(sourceCategoryOptions.map(async (category) => [category, await newsApi.getDailyBriefing(category)] as const))
+      .then((briefings) => {
+        if (isMounted) {
+          setCategoryBriefings(Object.fromEntries(briefings));
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, sourceCategoryOptions]);
+
   const confirmDiscardCustomization = () =>
     !hasUnsavedCustomization || window.confirm('Discard unsaved customization changes?');
 
@@ -265,6 +364,12 @@ export const App = () => {
     }
 
     setActiveView(view);
+    window.history.pushState(appHistoryState(view), '', window.location.href);
+  };
+
+  const handleSourceBack = () => {
+    setSelectedSourceId(null);
+    window.history.pushState(appHistoryState('sources'), '', window.location.href);
   };
 
   const handleSignOut = () => {
@@ -330,6 +435,38 @@ export const App = () => {
     return () => window.clearInterval(intervalId);
   }, [isAuthenticated, isSyncing, isSyncingHeadlines, syncFeeds, syncHeadlines, syncSettings]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !hasCompletedInterests) {
+      return undefined;
+    }
+
+    const currentState = window.history.state;
+    if (!isView(currentState?.signalDeskView)) {
+      window.history.replaceState(appHistoryState(activeView, selectedSourceId), '', window.location.href);
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const nextView = event.state?.signalDeskView;
+
+      if (!isView(nextView)) {
+        window.history.replaceState(appHistoryState(activeView, selectedSourceId), '', window.location.href);
+        return;
+      }
+
+      if (!confirmDiscardCustomization()) {
+        window.history.pushState(appHistoryState(activeView, selectedSourceId), '', window.location.href);
+        return;
+      }
+
+      setActiveView(nextView);
+      setSelectedSourceId(nextView === 'sources' ? event.state?.signalDeskSourceId ?? null : null);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeView, hasCompletedInterests, isAuthenticated, selectedSourceId]);
+
   const syncStatus = syncSummary && !isSyncSummaryDismissed ? (
     <div className="sync-status" data-state={syncError ? 'error' : 'ok'}>
       <span>{syncSummary}</span>
@@ -386,13 +523,28 @@ export const App = () => {
       </button>
     </div>
   );
+  const handleBriefingSync = async () => {
+    if (isSyncingHeadlines) {
+      cancelHeadlineSync();
+      return;
+    }
+
+    await syncHeadlines(activeBriefCategory || undefined, briefingFocus);
+    if (activeBriefCategory) {
+      const nextBriefing = await newsApi.getDailyBriefing(activeBriefCategory);
+      setCategoryBriefings((currentBriefings) => ({
+        ...currentBriefings,
+        [activeBriefCategory]: nextBriefing,
+      }));
+    }
+  };
   const headlineSyncAction = (
     <div className="sync-action" data-state={isSyncingHeadlines ? 'active' : 'idle'}>
       <span className="sync-action__label">Briefing sync</span>
       <button
         type="button"
         className={`sync-action__button${isSyncingHeadlines ? ' is-cancel' : ''}`}
-        onClick={isSyncingHeadlines ? cancelHeadlineSync : syncHeadlines}
+        onClick={() => void handleBriefingSync()}
       >
         {isSyncingHeadlines ? <XCircle size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
         {isSyncingHeadlines ? 'Cancel' : 'Sync'}
@@ -477,16 +629,65 @@ export const App = () => {
       return (
         <>
           <PageHeader
-            eyebrow="Today's headlines"
-            title="AI briefing on today's biggest hitters"
-            description="A summary-led view of the highest overall-impact stories, with source references listed below for inspection."
-            actions={headlineSyncAction}
+            eyebrow="Headlines"
+            title="The top stories from the last week"
+            description="The highest overall-impact stories from the past seven days, centered around the biggest signal and ranked for quick inspection."
           />
-          {syncActivityPanel}
           {isLoading ? (
             <div className="loading-panel">Preparing headlines</div>
           ) : (
-            <HeadlinesBriefing articles={headlineArticles} briefing={dailyBriefing} />
+            <TopHeadlines articles={headlineArticles} />
+          )}
+        </>
+      );
+    }
+
+    if (activeView === 'brief') {
+      return (
+        <>
+          <PageHeader
+            eyebrow="Today's brief"
+            title={activeBriefCategory ? `${activeBriefCategory} brief` : "General daily brief"}
+            description="Flip between the general briefing and category-specific briefs, then choose whether the story set leans toward overall impact or relevance to you."
+            actions={headlineSyncAction}
+          />
+          {syncActivityPanel}
+          <div className="brief-controls" aria-label="Briefing controls">
+            <div className="brief-tab-strip" role="tablist" aria-label="Brief categories">
+              {briefTabs.map((category) => {
+                const label = category || 'General';
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeBriefCategory === category}
+                    className={activeBriefCategory === category ? 'is-active' : ''}
+                    key={label}
+                    onClick={() => setActiveBriefCategory(category)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="brief-focus-switch" aria-label="Brief ranking focus">
+              {(['impact', 'relevance'] as const).map((focus) => (
+                <button
+                  type="button"
+                  className={briefingFocus === focus ? 'is-active' : ''}
+                  data-tone={focus}
+                  key={focus}
+                  onClick={() => setBriefingFocus(focus)}
+                >
+                  {focus[0].toUpperCase() + focus.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+          {isLoading ? (
+            <div className="loading-panel">Preparing brief</div>
+          ) : (
+            <HeadlinesBriefing articles={briefArticles} briefing={selectedBriefing} />
           )}
         </>
       );
@@ -496,7 +697,7 @@ export const App = () => {
       if (selectedSource) {
         const sourceBackAction = (
           <>
-            <button type="button" className="ghost-button" onClick={() => setSelectedSourceId(null)}>
+            <button type="button" className="ghost-button" onClick={handleSourceBack}>
               <ArrowLeft size={16} aria-hidden="true" />
               All sources
             </button>

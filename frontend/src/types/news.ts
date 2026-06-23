@@ -98,6 +98,8 @@ export interface LlmProviderConfig {
   baseUrl: string;
   modelName: string;
   apiKeyPreview: string;
+  inputTokenCostPerMillion: number | null;
+  outputTokenCostPerMillion: number | null;
   isActive: boolean;
   status: LlmProviderStatus;
   updatedAt: string | null;
@@ -111,6 +113,8 @@ export interface LlmProviderInput {
   baseUrl: string;
   modelName: string;
   apiKey: string;
+  inputTokenCostPerMillion?: number | null;
+  outputTokenCostPerMillion?: number | null;
 }
 
 export interface LlmProviderUpdateInput {
@@ -118,6 +122,8 @@ export interface LlmProviderUpdateInput {
   baseUrl: string;
   modelName: string;
   apiKey?: string;
+  inputTokenCostPerMillion?: number | null;
+  outputTokenCostPerMillion?: number | null;
 }
 
 export interface LlmProviderStats {
@@ -129,6 +135,8 @@ export interface LlmProviderStats {
   totalTokens: number;
   averageLatencyMs: number;
   lastUsedAt: string | null;
+  firstUsedAt: string | null;
+  activeUsageDays: number;
   articleParseRequests: number;
   briefingRequests: number;
 }
@@ -147,9 +155,11 @@ export interface FeedSyncResult {
 export interface HeadlineSyncResult {
   userId: string;
   feedSync: FeedSyncResult;
-  briefing: unknown | null;
+  briefing: DailyBriefing | null;
   failures: string[];
 }
+
+export type BriefingFocus = 'impact' | 'relevance' | 'balanced';
 
 export type SyncProgressStatus = 'queued' | 'running' | 'canceling' | 'completed' | 'failed' | 'canceled';
 
@@ -198,6 +208,7 @@ export interface DailyBriefingReference {
 
 export interface DailyBriefing {
   date: string;
+  category: string;
   headline: string;
   summary: string;
   whyItMatters: string;

@@ -1,6 +1,7 @@
 import { mockArticles, mockSources } from '../data/mockNews';
 import type {
   Article,
+  BriefingFocus,
   DailyBriefing,
   FeedSyncResult,
   HeadlineSyncResult,
@@ -51,6 +52,8 @@ let llmConfig: LlmProviderConfig = {
   baseUrl: '',
   modelName: '',
   apiKeyPreview: '',
+  inputTokenCostPerMillion: null,
+  outputTokenCostPerMillion: null,
   isActive: false,
   status: 'not_configured',
   updatedAt: null,
@@ -237,8 +240,19 @@ const emptyLlmStats = {
   totalTokens: 0,
   averageLatencyMs: 0,
   lastUsedAt: null,
+  firstUsedAt: null,
+  activeUsageDays: 0,
   articleParseRequests: 0,
   briefingRequests: 0,
+};
+
+const nullablePositiveNumber = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+
+  const numberValue = Number(value);
+  return Number.isFinite(numberValue) && numberValue >= 0 ? numberValue : null;
 };
 
 const normalizeLlmProvider = (provider: Partial<LlmProviderConfig>): LlmProviderConfig => ({
@@ -247,6 +261,8 @@ const normalizeLlmProvider = (provider: Partial<LlmProviderConfig>): LlmProvider
   baseUrl: provider.baseUrl ?? '',
   modelName: provider.modelName ?? '',
   apiKeyPreview: provider.apiKeyPreview ?? '',
+  inputTokenCostPerMillion: nullablePositiveNumber(provider.inputTokenCostPerMillion),
+  outputTokenCostPerMillion: nullablePositiveNumber(provider.outputTokenCostPerMillion),
   isActive: provider.isActive ?? provider.status === 'configured',
   status: provider.status ?? (provider.baseUrl && provider.modelName ? 'configured' : 'not_configured'),
   updatedAt: provider.updatedAt ?? null,
@@ -260,6 +276,8 @@ const providerFromCredentialRow = (row: Record<string, unknown>, fallbackActive:
     baseUrl: String(row.base_url ?? ''),
     modelName: String(row.model ?? ''),
     apiKeyPreview: String(row.masked_api_key ?? ''),
+    inputTokenCostPerMillion: nullablePositiveNumber(row.input_token_cost_per_million),
+    outputTokenCostPerMillion: nullablePositiveNumber(row.output_token_cost_per_million),
     isActive: typeof row.is_active === 'boolean' ? row.is_active : fallbackActive,
     status: 'configured',
     updatedAt: row.updated_at ? String(row.updated_at) : null,
@@ -291,6 +309,7 @@ const buildLlmStats = (events: LlmUsageEventRow[]): LlmProviderStats => {
   const latencyTotal = latencySamples.reduce((sum, value) => sum + value, 0);
   const inputTokens = events.reduce((sum, event) => sum + toNumber(event.prompt_tokens), 0);
   const outputTokens = events.reduce((sum, event) => sum + toNumber(event.completion_tokens), 0);
+  const usageDays = new Set(events.map((event) => event.created_at?.slice(0, 10)).filter(Boolean));
 
   return {
     totalRequests,
@@ -310,6 +329,14 @@ const buildLlmStats = (events: LlmUsageEventRow[]): LlmProviderStats => {
 
       return !latest || event.created_at > latest ? event.created_at : latest;
     }, null),
+    firstUsedAt: events.reduce<string | null>((earliest, event) => {
+      if (!event.created_at) {
+        return earliest;
+      }
+
+      return !earliest || event.created_at < earliest ? event.created_at : earliest;
+    }, null),
+    activeUsageDays: usageDays.size,
     articleParseRequests: events.filter((event) => event.operation === 'article_parse').length,
     briefingRequests: events.filter((event) => event.operation === 'daily_briefing').length,
   };
@@ -355,7 +382,7 @@ const getCredentialRows = async () => {
 
   const withActive = await supabase
     .from('user_llm_credentials')
-    .select('id,provider_label,base_url,model,masked_api_key,is_active,updated_at')
+    .select('id,provider_label,base_url,model,masked_api_key,input_token_cost_per_million,output_token_cost_per_million,is_active,updated_at')
     .order('created_at', { ascending: false });
 
   if (!withActive.error) {
@@ -364,7 +391,7 @@ const getCredentialRows = async () => {
 
   const withoutActive = await supabase
     .from('user_llm_credentials')
-    .select('id,provider_label,base_url,model,masked_api_key,updated_at')
+    .select('id,provider_label,base_url,model,masked_api_key,input_token_cost_per_million,output_token_cost_per_million,updated_at')
     .order('created_at', { ascending: false });
 
   if (withoutActive.error) {
@@ -397,7 +424,7 @@ const toFeedSyncResult = (payload: {
 const toHeadlineSyncResult = (payload: {
   user_id: string;
   feed_sync: Parameters<typeof toFeedSyncResult>[0];
-  briefing: unknown | null;
+  briefing: DailyBriefing | null;
   failures: string[];
 }): HeadlineSyncResult => ({
   userId: payload.user_id,
@@ -412,6 +439,9 @@ const runSyncJob = async <Result>(
   signal: AbortSignal | undefined,
   onProgress: ((event: SyncProgressEvent) => void) | undefined,
   sourceId?: string,
+  briefingCategory?: string,
+  briefingFocus: BriefingFocus = 'balanced',
+  briefingOnly = false,
 ): Promise<Result> => {
   const syncUserId = userId.trim();
   const response = await fetch(`${backendApiUrl}${endpoint}`, {
@@ -421,6 +451,9 @@ const runSyncJob = async <Result>(
     body: JSON.stringify({
       user_id: syncUserId,
       source_id: sourceId,
+      briefing_category: briefingCategory?.trim() || null,
+      briefing_focus: briefingFocus,
+      briefing_only: briefingOnly,
       limit_per_source: 10,
     }),
   });
@@ -595,9 +628,11 @@ export const newsApi = {
     return [...llmProviders];
   },
 
-  async getDailyBriefing(): Promise<DailyBriefing | null> {
+  async getDailyBriefing(category?: string): Promise<DailyBriefing | null> {
     if (isSupabaseConfigured) {
-      return callRpc<DailyBriefing | null>('get_daily_briefing');
+      return callRpc<DailyBriefing | null>('get_daily_briefing', {
+        p_briefing_category: category?.trim() || '',
+      });
     }
 
     await delay();
@@ -621,6 +656,8 @@ export const newsApi = {
             model: input.modelName.trim(),
             api_key: input.apiKey,
           },
+          input_token_cost_per_million: input.inputTokenCostPerMillion ?? null,
+          output_token_cost_per_million: input.outputTokenCostPerMillion ?? null,
         }),
       });
 
@@ -635,6 +672,8 @@ export const newsApi = {
         baseUrl: saved.base_url ?? input.baseUrl.trim(),
         modelName: saved.model ?? input.modelName.trim(),
         apiKeyPreview: saved.masked_api_key ?? createApiKeyPreview(input.apiKey),
+        inputTokenCostPerMillion: saved.input_token_cost_per_million ?? input.inputTokenCostPerMillion ?? null,
+        outputTokenCostPerMillion: saved.output_token_cost_per_million ?? input.outputTokenCostPerMillion ?? null,
         isActive: saved.is_active ?? true,
         status: 'configured',
         updatedAt: new Date().toISOString(),
@@ -648,6 +687,8 @@ export const newsApi = {
       baseUrl: input.baseUrl.trim(),
       modelName: input.modelName.trim(),
       apiKeyPreview: createApiKeyPreview(input.apiKey),
+      inputTokenCostPerMillion: input.inputTokenCostPerMillion ?? null,
+      outputTokenCostPerMillion: input.outputTokenCostPerMillion ?? null,
       isActive: true,
       status: 'configured',
       updatedAt: new Date().toISOString(),
@@ -660,6 +701,8 @@ export const newsApi = {
         totalTokens: 0,
         averageLatencyMs: 0,
         lastUsedAt: null,
+        firstUsedAt: null,
+        activeUsageDays: 0,
         articleParseRequests: 0,
         briefingRequests: 0,
       },
@@ -702,6 +745,8 @@ export const newsApi = {
             p_provider_label: input.providerLabel.trim() || 'Custom provider',
             p_base_url: input.baseUrl.trim(),
             p_model: input.modelName.trim(),
+            p_input_token_cost_per_million: input.inputTokenCostPerMillion ?? null,
+            p_output_token_cost_per_million: input.outputTokenCostPerMillion ?? null,
           });
         } catch {
           if (!supabase) {
@@ -714,6 +759,8 @@ export const newsApi = {
               provider_label: input.providerLabel.trim() || 'Custom provider',
               base_url: input.baseUrl.trim(),
               model: input.modelName.trim(),
+              input_token_cost_per_million: input.inputTokenCostPerMillion ?? null,
+              output_token_cost_per_million: input.outputTokenCostPerMillion ?? null,
               updated_at: new Date().toISOString(),
             })
             .eq('id', providerId);
@@ -735,6 +782,8 @@ export const newsApi = {
           base_url: input.baseUrl.trim(),
           model: input.modelName.trim(),
           api_key: input.apiKey?.trim() || null,
+          input_token_cost_per_million: input.inputTokenCostPerMillion ?? null,
+          output_token_cost_per_million: input.outputTokenCostPerMillion ?? null,
         }),
       });
 
@@ -758,6 +807,8 @@ export const newsApi = {
             baseUrl: input.baseUrl.trim(),
             modelName: input.modelName.trim(),
             apiKeyPreview: input.apiKey?.trim() ? createApiKeyPreview(input.apiKey) : provider.apiKeyPreview,
+            inputTokenCostPerMillion: input.inputTokenCostPerMillion ?? null,
+            outputTokenCostPerMillion: input.outputTokenCostPerMillion ?? null,
             updatedAt: new Date().toISOString(),
           })
         : provider,
@@ -1065,6 +1116,8 @@ export const newsApi = {
     userId?: string,
     signal?: AbortSignal,
     onProgress?: (event: SyncProgressEvent) => void,
+    category?: string,
+    focus: BriefingFocus = 'balanced',
   ): Promise<HeadlineSyncResult> {
     if (isSupabaseConfigured) {
       if (!userId) {
@@ -1076,11 +1129,26 @@ export const newsApi = {
         userId,
         signal,
         onProgress,
+        undefined,
+        category,
+        focus,
+        Boolean(category?.trim()),
       );
       return toHeadlineSyncResult(result);
     }
 
-    const feedSync = await this.syncFeeds(userId, signal, onProgress);
+    const feedSync = category?.trim()
+      ? {
+          userId: userId ?? 'demo-user',
+          sourceCount: 0,
+          discovered: 0,
+          skippedDuplicates: 0,
+          crawled: 0,
+          parsed: 0,
+          persisted: 0,
+          failures: [],
+        }
+      : await this.syncFeeds(userId, signal, onProgress);
     return {
       userId: userId ?? 'demo-user',
       feedSync,

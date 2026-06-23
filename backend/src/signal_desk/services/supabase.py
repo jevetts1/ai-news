@@ -128,7 +128,7 @@ class NewsRepository:
         try:
             query = (
                 self._supabase.service_client.table("user_llm_credentials")
-                .select("id,user_id,provider_label,base_url,model,encrypted_api_key,is_active")
+                .select("id,user_id,provider_label,base_url,model,encrypted_api_key,input_token_cost_per_million,output_token_cost_per_million,is_active")
                 .eq("user_id", user_id)
             )
             if provider_label:
@@ -211,10 +211,19 @@ class NewsRepository:
         )
         return result.data[0] if result.data else payload
 
-    async def upsert_daily_briefing(self, user_id: str, briefing: DailyBriefing) -> dict[str, Any]:
+    async def upsert_daily_briefing(
+        self,
+        user_id: str,
+        briefing: DailyBriefing,
+        briefing_category: str | None = None,
+    ) -> dict[str, Any]:
+        category = (
+            briefing_category if briefing_category is not None else briefing.category
+        ).strip()
         payload = {
             "user_id": user_id,
             "briefing_date": briefing.date.date().isoformat(),
+            "briefing_category": category,
             "headline": briefing.headline,
             "summary": briefing.summary,
             "why_it_matters": briefing.why_it_matters,
@@ -227,7 +236,7 @@ class NewsRepository:
         }
         result = (
             self._supabase.service_client.table("daily_briefings")
-            .upsert(payload, on_conflict="user_id,briefing_date")
+            .upsert(payload, on_conflict="user_id,briefing_date,briefing_category")
             .execute()
         )
         return result.data[0] if result.data else payload
@@ -236,19 +245,29 @@ class NewsRepository:
         self,
         user_id: str,
         limit: int = 20,
+        category: str | None = None,
     ) -> list[ParsedArticle]:
+        row_limit = limit if not category else max(limit * 5, 100)
         result = (
             self._supabase.service_client.table("articles")
             .select(
                 "url,title,summary,category,tags,impact_score,relevance_score,"
                 "user_fit_score,why_it_matters,what_to_watch,llm_model,"
-                "prompt_version,raw_llm_output"
+                "prompt_version,raw_llm_output,feed_sources(category_hint)"
             )
             .eq("user_id", user_id)
             .order("impact_score", desc=True)
-            .limit(limit)
+            .limit(row_limit)
             .execute()
         )
+        category_key = category.strip().casefold() if category else ""
+        rows = result.data
+        if category_key:
+            rows = [
+                row for row in rows
+                if str(row.get("category") or "").casefold() == category_key
+                or self._source_category_hint(row).casefold() == category_key
+            ][:limit]
         return [
             ParsedArticle(
                 url=row["url"],
@@ -268,8 +287,16 @@ class NewsRepository:
                 prompt_version=row["prompt_version"],
                 raw=row.get("raw_llm_output") or {},
             )
-            for row in result.data
+            for row in rows
         ]
+
+    def _source_category_hint(self, row: dict[str, Any]) -> str:
+        source = row.get("feed_sources") or {}
+        if isinstance(source, list):
+            source = source[0] if source else {}
+        if not isinstance(source, dict):
+            return ""
+        return str(source.get("category_hint") or "")
 
     def _score_inputs_from_raw(self, raw: dict[str, Any]) -> ScoreInputs | None:
         score_inputs = raw.get("score_inputs")
@@ -285,6 +312,8 @@ class NewsRepository:
         model: str,
         encrypted_api_key: str,
         masked_api_key: str,
+        input_token_cost_per_million: float | None = None,
+        output_token_cost_per_million: float | None = None,
     ) -> LlmCredentialResponse:
         try:
             self._supabase.service_client.table("user_llm_credentials").update(
@@ -299,6 +328,8 @@ class NewsRepository:
             "model": model,
             "encrypted_api_key": encrypted_api_key,
             "masked_api_key": masked_api_key,
+            "input_token_cost_per_million": input_token_cost_per_million,
+            "output_token_cost_per_million": output_token_cost_per_million,
             "is_active": True,
         }
         try:
@@ -309,11 +340,20 @@ class NewsRepository:
             )
         except Exception:
             payload.pop("is_active", None)
-            result = (
-                self._supabase.service_client.table("user_llm_credentials")
-                .insert(payload)
-                .execute()
-            )
+            try:
+                result = (
+                    self._supabase.service_client.table("user_llm_credentials")
+                    .insert(payload)
+                    .execute()
+                )
+            except Exception:
+                payload.pop("input_token_cost_per_million", None)
+                payload.pop("output_token_cost_per_million", None)
+                result = (
+                    self._supabase.service_client.table("user_llm_credentials")
+                    .insert(payload)
+                    .execute()
+                )
         saved = result.data[0] if result.data else payload
         return LlmCredentialResponse(
             id=saved.get("id"),
@@ -322,6 +362,8 @@ class NewsRepository:
             base_url=saved["base_url"],
             model=saved["model"],
             masked_api_key=saved["masked_api_key"],
+            input_token_cost_per_million=saved.get("input_token_cost_per_million"),
+            output_token_cost_per_million=saved.get("output_token_cost_per_million"),
             is_active=bool(saved.get("is_active", True)),
         )
 
@@ -334,24 +376,39 @@ class NewsRepository:
         model: str,
         encrypted_api_key: str | None = None,
         masked_api_key: str | None = None,
+        input_token_cost_per_million: float | None = None,
+        output_token_cost_per_million: float | None = None,
     ) -> LlmCredentialResponse | None:
         payload: dict[str, Any] = {
             "provider_label": provider_label,
             "base_url": base_url,
             "model": model,
+            "input_token_cost_per_million": input_token_cost_per_million,
+            "output_token_cost_per_million": output_token_cost_per_million,
             "updated_at": datetime.now(UTC).isoformat(),
         }
         if encrypted_api_key is not None and masked_api_key is not None:
             payload["encrypted_api_key"] = encrypted_api_key
             payload["masked_api_key"] = masked_api_key
 
-        result = (
-            self._supabase.service_client.table("user_llm_credentials")
-            .update(payload)
-            .eq("id", credential_id)
-            .eq("user_id", user_id)
-            .execute()
-        )
+        try:
+            result = (
+                self._supabase.service_client.table("user_llm_credentials")
+                .update(payload)
+                .eq("id", credential_id)
+                .eq("user_id", user_id)
+                .execute()
+            )
+        except Exception:
+            payload.pop("input_token_cost_per_million", None)
+            payload.pop("output_token_cost_per_million", None)
+            result = (
+                self._supabase.service_client.table("user_llm_credentials")
+                .update(payload)
+                .eq("id", credential_id)
+                .eq("user_id", user_id)
+                .execute()
+            )
         if not result.data:
             return None
 
@@ -363,6 +420,8 @@ class NewsRepository:
             base_url=saved["base_url"],
             model=saved["model"],
             masked_api_key=saved["masked_api_key"],
+            input_token_cost_per_million=saved.get("input_token_cost_per_million"),
+            output_token_cost_per_million=saved.get("output_token_cost_per_million"),
             is_active=bool(saved.get("is_active", False)),
         )
 

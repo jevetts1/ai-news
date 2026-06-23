@@ -1,5 +1,6 @@
 import { RotateCcw, Search } from 'lucide-react';
 import type { NewsFilters as NewsFiltersType } from '../../types/news';
+import { formatCompactNumber } from '../../utils/formatters';
 
 interface NewsFiltersProps {
   filters: NewsFiltersType;
@@ -86,7 +87,7 @@ export const NewsFilters = ({ filters, resultCount, sourceCategories, themes, on
       </div>
 
       <div className="filter-panel__footer">
-        <span>{resultCount} visible</span>
+        <span>{formatCompactNumber(resultCount)} visible</span>
         <button type="button" className="ghost-button" onClick={onReset}>
           <RotateCcw size={15} aria-hidden="true" />
           Reset

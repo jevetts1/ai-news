@@ -44,17 +44,23 @@ class SyncJobRunner:
                     "total": 1,
                 },
             )
-            sync_result, llm, preferences, provider_label, llm_credential_id = (
-                await self.run_feed_sync(
-                    request,
-                    progress=lambda event: self._repository.update_sync_job_progress(
-                        job.id,
-                        event,
-                    ),
-                    should_cancel=lambda: self._repository.is_sync_job_cancel_requested(job.id),
-                    final_units=2 if job.mode == "headlines" else 0,
+            if job.mode == "headlines" and request.briefing_only:
+                llm, preferences, provider_label, llm_credential_id = (
+                    await self._load_llm_context(request)
                 )
-            )
+                sync_result = FeedSyncResult(user_id=request.user_id, source_count=0)
+            else:
+                sync_result, llm, preferences, provider_label, llm_credential_id = (
+                    await self.run_feed_sync(
+                        request,
+                        progress=lambda event: self._repository.update_sync_job_progress(
+                            job.id,
+                            event,
+                        ),
+                        should_cancel=lambda: self._repository.is_sync_job_cancel_requested(job.id),
+                        final_units=2 if job.mode == "headlines" else 0,
+                    )
+                )
 
             result: FeedSyncResult | HeadlineSyncResult = sync_result
             feed_work_total = max(
@@ -62,6 +68,8 @@ class SyncJobRunner:
                 sync_result.source_count,
                 1,
             )
+            if job.mode == "headlines" and request.briefing_only:
+                feed_work_total = 0
             total_work = feed_work_total + (2 if job.mode == "headlines" else 0)
             if job.mode == "headlines":
                 result = await self._run_headline_briefing_step(
@@ -118,22 +126,13 @@ class SyncJobRunner:
         should_cancel: CancelChecker | None = None,
         final_units: int = 0,
     ) -> tuple[FeedSyncResult, UserLlmConfig, UserPreferences, str, str | None]:
-        try:
-            secret_store = SecretStore(self._settings.llm_credential_encryption_key)
-        except ValueError as error:
-            raise RuntimeError("LLM credential encryption is not configured") from error
-
+        llm, preferences, provider_label, llm_credential_id = await self._load_llm_context(request)
         credential = await self._repository.get_llm_credential(
             request.user_id,
             request.provider_label,
         )
         if credential is None:
             raise RuntimeError("Save LLM settings before syncing feeds.")
-
-        try:
-            api_key = secret_store.decrypt(credential.encrypted_api_key)
-        except ValueError as error:
-            raise RuntimeError("Stored LLM credential could not be decrypted.") from error
 
         if request.source_id:
             source = await self._repository.get_feed_source(request.user_id, request.source_id)
@@ -142,12 +141,6 @@ class SyncJobRunner:
             sources = [source]
         else:
             sources = await self._repository.list_enabled_feed_sources(request.user_id)
-        preferences = await self._repository.get_user_preferences(request.user_id)
-        llm = UserLlmConfig(
-            base_url=credential.base_url,
-            api_key=api_key,
-            model=credential.model,
-        )
         crawl_semaphore = asyncio.Semaphore(self._settings.article_crawl_concurrency)
         parse_semaphore = asyncio.Semaphore(self._settings.article_parse_concurrency)
         source_semaphore = asyncio.Semaphore(self._settings.feed_sync_concurrency)
@@ -223,8 +216,8 @@ class SyncJobRunner:
                         IngestRequest(
                             source=source,
                             llm=llm,
-                            provider_label=credential.provider_label,
-                            llm_credential_id=credential.id,
+                            provider_label=provider_label,
+                            llm_credential_id=llm_credential_id,
                             preferences=preferences,
                             limit=request.limit_per_source,
                             crawl_concurrency=self._settings.article_crawl_concurrency,
@@ -281,6 +274,39 @@ class SyncJobRunner:
             ),
             llm,
             preferences,
+            provider_label,
+            llm_credential_id,
+        )
+
+    async def _load_llm_context(
+        self,
+        request: FeedSyncRequest,
+    ) -> tuple[UserLlmConfig, UserPreferences, str, str | None]:
+        try:
+            secret_store = SecretStore(self._settings.llm_credential_encryption_key)
+        except ValueError as error:
+            raise RuntimeError("LLM credential encryption is not configured") from error
+
+        credential = await self._repository.get_llm_credential(
+            request.user_id,
+            request.provider_label,
+        )
+        if credential is None:
+            raise RuntimeError("Save LLM settings before syncing feeds.")
+
+        try:
+            api_key = secret_store.decrypt(credential.encrypted_api_key)
+        except ValueError as error:
+            raise RuntimeError("Stored LLM credential could not be decrypted.") from error
+
+        preferences = await self._repository.get_user_preferences(request.user_id)
+        return (
+            UserLlmConfig(
+                base_url=credential.base_url,
+                api_key=api_key,
+                model=credential.model,
+            ),
+            preferences,
             credential.provider_label,
             credential.id,
         )
@@ -310,7 +336,10 @@ class SyncJobRunner:
             total=progress_total,
         )
 
-        articles = await self._repository.list_recent_parsed_articles(request.user_id)
+        articles = await self._repository.list_recent_parsed_articles(
+            request.user_id,
+            category=request.briefing_category,
+        )
 
         if not articles:
             return HeadlineSyncResult(
@@ -326,7 +355,7 @@ class SyncJobRunner:
                 progress,
                 status="running",
                 phase="building_briefing",
-                message="Building the daily briefing.",
+                message=f"Building the {request.briefing_category or 'daily'} briefing.",
                 current=min(progress_start + 1, progress_total),
                 total=progress_total,
             )
@@ -344,8 +373,14 @@ class SyncJobRunner:
                     ),
                 ),
                 preferences,
+                request.briefing_category,
+                request.briefing_focus,
             )
-            await self._repository.upsert_daily_briefing(request.user_id, briefing)
+            await self._repository.upsert_daily_briefing(
+                request.user_id,
+                briefing,
+                request.briefing_category,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - return feed sync plus briefing failure

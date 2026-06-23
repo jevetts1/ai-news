@@ -1,8 +1,9 @@
-import { Archive, Flame, LogOut, Newspaper, Settings2, UserCircle } from 'lucide-react';
+import { Archive, Flame, LayoutList, LogOut, Newspaper, Settings2, UserCircle } from 'lucide-react';
 import type { AuthUser } from '../../types/auth';
+import { formatCompactNumber } from '../../utils/formatters';
 import { BrandMark } from '../ui/BrandMark';
 
-type View = 'today' | 'backlog' | 'headlines' | 'sources' | 'profile';
+type View = 'headlines' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
 
 interface AppShellProps {
   activeView: View;
@@ -49,12 +50,20 @@ export const AppShell = ({
           </button>
           <button
             type="button"
+            className={activeView === 'brief' ? 'is-active' : ''}
+            onClick={() => onViewChange('brief')}
+          >
+            <LayoutList size={18} aria-hidden="true" />
+            Today's Brief
+          </button>
+          <button
+            type="button"
             className={activeView === 'today' ? 'is-active' : ''}
             onClick={() => onViewChange('today')}
           >
             <Newspaper size={18} aria-hidden="true" />
             Today's Articles
-            {unreadCount > 0 ? <span>{unreadCount}</span> : null}
+            {unreadCount > 0 ? <span>{formatCompactNumber(unreadCount)}</span> : null}
           </button>
           <button
             type="button"
@@ -88,7 +97,7 @@ export const AppShell = ({
             <strong>{user.name}</strong>
             <span>{user.email}</span>
           </div>
-          {needsLlm ? <span className="account-chip__badge">LLM</span> : null}
+          {needsLlm ? <span className="account-chip__badge">Action required</span> : null}
         </button>
         <button type="button" className="sidebar__logout" onClick={onSignOut}>
           <LogOut size={16} aria-hidden="true" />

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { newsApi } from '../services/newsApi';
 import type {
   Article,
+  BriefingFocus,
   DailyBriefing,
   FeedSyncResult,
   LlmProviderConfig,
@@ -23,6 +24,8 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     baseUrl: '',
     modelName: '',
     apiKeyPreview: '',
+    inputTokenCostPerMillion: null,
+    outputTokenCostPerMillion: null,
     isActive: false,
     status: 'not_configured',
     updatedAt: null,
@@ -71,6 +74,8 @@ export const useNewsData = (userId: string | null, enabled = true) => {
         baseUrl: '',
         modelName: '',
         apiKeyPreview: '',
+        inputTokenCostPerMillion: null,
+        outputTokenCostPerMillion: null,
         isActive: false,
         status: 'not_configured',
         updatedAt: null,
@@ -226,6 +231,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     setIsSyncing(true);
     setSyncingSourceId(sourceId ?? null);
     setSyncError(null);
+    setLastSyncResult(null);
     setSyncProgress({
       jobId: sourceId ? 'starting-source-sync' : 'starting-feed-sync',
       mode: 'articles',
@@ -266,6 +272,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     feedSyncAbortController.current?.abort();
     feedSyncAbortController.current = null;
     setSyncError(null);
+    setLastSyncResult(null);
     setSyncProgress((currentProgress) => currentProgress ? {
       ...currentProgress,
       status: 'canceling',
@@ -276,7 +283,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     setSyncingSourceId(null);
   };
 
-  const syncHeadlines = async () => {
+  const syncHeadlines = async (category?: string, focus: BriefingFocus = 'balanced') => {
     if (isSyncingHeadlines) {
       return;
     }
@@ -285,6 +292,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     headlineSyncAbortController.current = abortController;
     setIsSyncingHeadlines(true);
     setSyncError(null);
+    setLastSyncResult(null);
     setSyncProgress({
       jobId: 'starting-headline-sync',
       mode: 'headlines',
@@ -300,6 +308,8 @@ export const useNewsData = (userId: string | null, enabled = true) => {
         userId ?? undefined,
         abortController.signal,
         setSyncProgress,
+        category,
+        focus,
       );
       setLastSyncResult({
         ...result.feedSync,
@@ -307,6 +317,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
       });
       setLastSyncMode('headlines');
       await refreshNewsData();
+      return result;
     } catch (caughtError) {
       if (isAbortError(caughtError)) {
         return;
@@ -326,6 +337,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     headlineSyncAbortController.current?.abort();
     headlineSyncAbortController.current = null;
     setSyncError(null);
+    setLastSyncResult(null);
     setSyncProgress((currentProgress) => currentProgress ? {
       ...currentProgress,
       status: 'canceling',

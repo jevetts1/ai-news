@@ -205,6 +205,9 @@ def _sync_job_request_payload(request: FeedSyncRequest) -> dict[str, object]:
         "user_id": user_id,
         "provider_label": request.provider_label,
         "source_id": request.source_id,
+        "briefing_category": request.briefing_category,
+        "briefing_focus": request.briefing_focus,
+        "briefing_only": request.briefing_only,
         "limit_per_source": request.limit_per_source,
     }
 
@@ -233,7 +236,10 @@ async def _run_headline_briefing_step(
             "total": progress_total,
         })
 
-    articles = await repository.list_recent_parsed_articles(request.user_id)
+    articles = await repository.list_recent_parsed_articles(
+        request.user_id,
+        category=request.briefing_category,
+    )
 
     if not articles:
         return HeadlineSyncResult(
@@ -247,7 +253,7 @@ async def _run_headline_briefing_step(
             await job.publish({
                 "status": "running",
                 "phase": "building_briefing",
-                "message": "Building the daily briefing.",
+                "message": f"Building the {request.briefing_category or 'daily'} briefing.",
                 "current": min(progress_start + 1, progress_total),
                 "total": progress_total,
             })
@@ -265,8 +271,10 @@ async def _run_headline_briefing_step(
                 ),
             ),
             preferences,
+            request.briefing_category,
+            request.briefing_focus,
         )
-        await repository.upsert_daily_briefing(request.user_id, briefing)
+        await repository.upsert_daily_briefing(request.user_id, briefing, request.briefing_category)
     except Exception as error:  # noqa: BLE001 - return feed sync plus briefing failure
         return HeadlineSyncResult(
             user_id=request.user_id,
@@ -384,12 +392,42 @@ async def sync_headlines(
     settings: Annotated[Settings, Depends(get_settings)],
     repository: Annotated[NewsRepository, Depends(get_news_repository)],
 ) -> HeadlineSyncResult:
-    sync_result, llm, preferences, provider_label, llm_credential_id = await run_feed_sync(
-        request,
-        settings,
-        repository,
-        client_request,
-    )
+    if request.briefing_only:
+        try:
+            secret_store = SecretStore(settings.llm_credential_encryption_key)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="LLM credential encryption is not configured",
+            ) from error
+
+        credential = await repository.get_llm_credential(request.user_id, request.provider_label)
+        if credential is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Save LLM settings before syncing feeds.",
+            )
+
+        try:
+            api_key = secret_store.decrypt(credential.encrypted_api_key)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Stored LLM credential could not be decrypted.",
+            ) from error
+
+        sync_result = FeedSyncResult(user_id=request.user_id, source_count=0)
+        llm = UserLlmConfig(base_url=credential.base_url, api_key=api_key, model=credential.model)
+        preferences = await repository.get_user_preferences(request.user_id)
+        provider_label = credential.provider_label
+        llm_credential_id = credential.id
+    else:
+        sync_result, llm, preferences, provider_label, llm_credential_id = await run_feed_sync(
+            request,
+            settings,
+            repository,
+            client_request,
+        )
 
     if await client_request.is_disconnected():
         raise HTTPException(status_code=499, detail="Sync canceled.")
@@ -458,6 +496,8 @@ async def save_llm_credentials(
         model=request.llm.model,
         encrypted_api_key=encrypted_key,
         masked_api_key=mask_secret(request.llm.api_key),
+        input_token_cost_per_million=request.input_token_cost_per_million,
+        output_token_cost_per_million=request.output_token_cost_per_million,
     )
 
 
@@ -494,6 +534,8 @@ async def update_llm_credentials(
         model=request.model,
         encrypted_api_key=encrypted_key,
         masked_api_key=masked_key,
+        input_token_cost_per_million=request.input_token_cost_per_million,
+        output_token_cost_per_million=request.output_token_cost_per_million,
     )
     if updated is None:
         raise HTTPException(

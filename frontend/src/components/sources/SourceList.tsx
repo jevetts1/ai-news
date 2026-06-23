@@ -1,7 +1,7 @@
 import { Check, Pencil, Power, RefreshCw, Rss, Save, Trash2, X } from 'lucide-react';
 import { FormEvent, KeyboardEvent, MouseEvent, useState } from 'react';
 import type { NewSourceInput, RssSource } from '../../types/news';
-import { formatSyncTime } from '../../utils/formatters';
+import { formatCompactNumber, formatSyncTime } from '../../utils/formatters';
 import { ScoreMeter } from '../ui/ScoreMeter';
 
 interface SourceListProps {
@@ -256,7 +256,7 @@ const SourceCard = ({
             );
           })}
         </div>
-        <span>{source.storyCount} stories</span>
+        <span>{formatCompactNumber(source.storyCount)} stories</span>
         <span>Synced {formatSyncTime(source.lastSyncedAt)}</span>
       </div>
       <ScoreMeter label="Avg relevance to you" value={source.averageRelevance} tone="relevance" />

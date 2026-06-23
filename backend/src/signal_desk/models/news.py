@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
@@ -76,6 +76,8 @@ class LlmCredentialSaveRequest(BaseModel):
     user_id: str
     provider_label: str = "Custom provider"
     llm: UserLlmConfig
+    input_token_cost_per_million: float | None = Field(default=None, ge=0)
+    output_token_cost_per_million: float | None = Field(default=None, ge=0)
 
 
 class LlmCredentialUpdateRequest(BaseModel):
@@ -84,6 +86,8 @@ class LlmCredentialUpdateRequest(BaseModel):
     base_url: HttpUrl
     model: str = Field(min_length=1)
     api_key: str | None = None
+    input_token_cost_per_million: float | None = Field(default=None, ge=0)
+    output_token_cost_per_million: float | None = Field(default=None, ge=0)
 
 
 class LlmCredentialResponse(BaseModel):
@@ -93,6 +97,8 @@ class LlmCredentialResponse(BaseModel):
     base_url: HttpUrl
     model: str
     masked_api_key: str
+    input_token_cost_per_million: float | None = None
+    output_token_cost_per_million: float | None = None
     is_active: bool = False
 
 
@@ -103,6 +109,8 @@ class StoredLlmCredential(BaseModel):
     base_url: HttpUrl
     model: str
     encrypted_api_key: str
+    input_token_cost_per_million: float | None = None
+    output_token_cost_per_million: float | None = None
     is_active: bool = False
 
 
@@ -163,6 +171,7 @@ class ParsedArticle(BaseModel):
 
 class DailyBriefing(BaseModel):
     date: datetime
+    category: str = ""
     headline: str
     summary: str
     why_it_matters: str
@@ -198,6 +207,9 @@ class FeedSyncRequest(BaseModel):
     user_id: str
     provider_label: str | None = None
     source_id: str | None = None
+    briefing_category: str | None = None
+    briefing_focus: Literal["impact", "relevance", "balanced"] = "balanced"
+    briefing_only: bool = False
     limit_per_source: int = Field(default=10, ge=1, le=50)
 
 
