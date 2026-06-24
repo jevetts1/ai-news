@@ -1,11 +1,13 @@
-import { ExternalLink, Gauge, Newspaper, RadioTower, Sparkles } from 'lucide-react';
-import type { Article, DailyBriefing, DailyBriefingReference } from '../../types/news';
+import { ExternalLink, Gauge, RadioTower, Sparkles } from 'lucide-react';
+import type { Article, BriefingFocus, DailyBriefing, DailyBriefingReference } from '../../types/news';
 import { formatRelativeTime } from '../../utils/formatters';
 import { EmptyState } from '../ui/EmptyState';
 
 interface HeadlinesBriefingProps {
   articles: Article[];
   briefing: DailyBriefing | null;
+  briefingFocus: BriefingFocus;
+  onBriefingFocusChange: (focus: BriefingFocus) => void;
 }
 
 interface BriefingDisplayReference {
@@ -94,7 +96,7 @@ const fromArticle = (article: Article): BriefingDisplayReference => ({
   score: article.score,
 });
 
-export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps) => {
+export const HeadlinesBriefing = ({ articles, briefing, briefingFocus, onBriefingFocusChange }: HeadlinesBriefingProps) => {
   const references = briefing?.articleReferences?.length
     ? briefing.articleReferences.map(fromBriefingReference)
     : articles.map(fromArticle);
@@ -109,9 +111,6 @@ export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps
     );
   }
 
-  const topThemes = Array.from(
-    new Set(references.flatMap((reference) => [reference.theme, ...reference.tags]).filter(Boolean)),
-  ).slice(0, 5);
   const averageImpact = Math.round(
     references.reduce((total, reference) => total + reference.score.impact, 0) / references.length,
   );
@@ -120,100 +119,99 @@ export const HeadlinesBriefing = ({ articles, briefing }: HeadlinesBriefingProps
   return (
     <section className="headlines-briefing" aria-label="Today's brief">
       <article className="ai-briefing">
-        <div className="lead-headline__meta">
-          <span>
-            <Sparkles size={15} aria-hidden="true" />
-            AI summary
-          </span>
-          <span>{references.length} references</span>
-        </div>
-        <h2>{briefing?.headline ?? `Today is led by ${(leadHeadline.theme || 'emerging').toLowerCase()} signals`}</h2>
-        <div className="briefing-markdown">{renderBriefingMarkdown(briefing?.summary ?? leadHeadline.summary)}</div>
-        <div className="ai-briefing__sections">
-          <section>
-            <h3>Why it matters</h3>
-            <div className="briefing-markdown briefing-markdown--compact">
-              {renderBriefingMarkdown(
-                briefing?.whyItMatters ??
-                  `The average overall impact score across today's briefing is ${averageImpact}, so the set is worth treating as a connected signal rather than casual background reading.`,
-              )}
+        <div className="ai-briefing__body">
+          <div className="lead-headline__meta">
+            <div className="lead-headline__meta-items">
+              <span>
+                <Sparkles size={15} aria-hidden="true" />
+                AI summary
+              </span>
+              <span>{references.length} references</span>
             </div>
-          </section>
-          <section>
-            <h3>What to watch</h3>
-            {briefing?.whatToWatch ? (
-              <div className="briefing-markdown briefing-markdown--compact">{renderBriefingMarkdown(briefing.whatToWatch)}</div>
-            ) : (
-              <ul>
-                {strongestSignals.map((article) => (
-                  <li key={article.id}>{article.title}</li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-        <div className="lead-headline__scores" aria-label="Briefing scores">
-          <span>
-            <Gauge size={16} aria-hidden="true" />
-            Avg overall impact {averageImpact}
-          </span>
-          <span>Top overall impact {leadHeadline.score.impact}</span>
-          <span>Top relevance to you {leadHeadline.score.relevance}</span>
-        </div>
-        <div className="lead-headline__footer">
-          <div className="article-card__source">
-            <RadioTower size={15} aria-hidden="true" />
-            <span>Lead reference: {leadHeadline.sourceName}</span>
+            <div className="brief-focus-switch" aria-label="Brief ranking focus">
+              {(['impact', 'relevance'] as const).map((focus) => (
+                <button
+                  type="button"
+                  className={briefingFocus === focus ? 'is-active' : ''}
+                  data-tone={focus}
+                  key={focus}
+                  onClick={() => onBriefingFocusChange(focus)}
+                >
+                  {focus[0].toUpperCase() + focus.slice(1)}
+                </button>
+              ))}
+            </div>
           </div>
-          <a className="text-link" href={leadHeadline.url} target="_blank" rel="noreferrer">
-            Open lead story
-            <ExternalLink size={15} aria-hidden="true" />
-          </a>
+          <h2>{briefing?.headline ?? `Today is led by ${(leadHeadline.theme || 'emerging').toLowerCase()} signals`}</h2>
+          <div className="briefing-markdown">{renderBriefingMarkdown(briefing?.summary ?? leadHeadline.summary)}</div>
+          <div className="ai-briefing__sections">
+            <section>
+              <h3>Why it matters</h3>
+              <div className="briefing-markdown briefing-markdown--compact">
+                {renderBriefingMarkdown(
+                  briefing?.whyItMatters ??
+                    `The average overall impact score across today's briefing is ${averageImpact}, so the set is worth treating as a connected signal rather than casual background reading.`,
+                )}
+              </div>
+            </section>
+            <section>
+              <h3>What to watch</h3>
+              {briefing?.whatToWatch ? (
+                <div className="briefing-markdown briefing-markdown--compact">{renderBriefingMarkdown(briefing.whatToWatch)}</div>
+              ) : (
+                <ul>
+                  {strongestSignals.map((article) => (
+                    <li key={article.id}>{article.title}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+          <div className="lead-headline__scores" aria-label="Briefing scores">
+            <span>
+              <Gauge size={16} aria-hidden="true" />
+              Avg overall impact {averageImpact}
+            </span>
+            <span>Top overall impact {leadHeadline.score.impact}</span>
+            <span>Top relevance to you {leadHeadline.score.relevance}</span>
+          </div>
+          <div className="lead-headline__footer">
+            <div className="article-card__source">
+              <RadioTower size={15} aria-hidden="true" />
+              <span>Lead reference: {leadHeadline.sourceName}</span>
+            </div>
+            <a className="text-link" href={leadHeadline.url} target="_blank" rel="noreferrer">
+              Open lead story
+              <ExternalLink size={15} aria-hidden="true" />
+            </a>
+          </div>
         </div>
       </article>
 
-      <div className="briefing-sidepanel">
-        <section className="briefing-note" aria-label="Briefing summary">
-          <Newspaper size={18} aria-hidden="true" />
-          <h3>{references.length} briefing references</h3>
-          <p>
-            These are the references used by the generated briefing, ranked with overall impact and personal relevance visible for inspection.
-          </p>
-        </section>
-
-        <section className="briefing-note" aria-label="Top themes">
-          <h3>Top themes</h3>
-          <div className="briefing-tags">
-            {topThemes.map((theme) => (
-              <span key={theme}>{theme}</span>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <section className="headline-reference-list" aria-label="Headline references">
-        <div className="headline-reference-list__header">
+      <aside className="ai-briefing__references" aria-label="Briefing references">
+        <div className="home-panel-heading">
           <span className="eyebrow">References</span>
-          <h2>Stories behind the briefing</h2>
+          <h2>{references.length} sources cited</h2>
         </div>
-        {references.map((reference, index) => (
-          <article className="headline-reference" key={reference.id}>
-            <span className="headline-reference__rank">{index + 1}</span>
-            <div>
-              <h3>{reference.title}</h3>
-              <p>{reference.summary}</p>
-              <div className="headline-reference__meta">
-                <span>Overall impact {reference.score.impact}</span>
+        <ol className="ai-briefing__reference-list">
+          {references.map((reference) => (
+            <li className="briefing-reference-card" key={reference.id}>
+              <a className="briefing-reference-card__title" href={reference.url} target="_blank" rel="noreferrer">
+                <span>{reference.title}</span>
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <div className="briefing-reference-card__meta">
                 <span>{reference.sourceName}</span>
                 {reference.publishedAt ? <span>{formatRelativeTime(reference.publishedAt)}</span> : null}
               </div>
-            </div>
-            <a className="icon-button" href={reference.url} target="_blank" rel="noreferrer" aria-label={`Open ${reference.title}`} title="Open story">
-              <ExternalLink size={16} aria-hidden="true" />
-            </a>
-          </article>
-        ))}
-      </section>
+              <div className="briefing-reference-card__scores">
+                <span>Impact {reference.score.impact}</span>
+                <span>Relevance {reference.score.relevance}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </aside>
     </section>
   );
 };

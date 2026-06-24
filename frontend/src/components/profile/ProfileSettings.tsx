@@ -7,6 +7,7 @@ interface ProfileSettingsProps {
   user: AuthUser;
   settings: ProfileSyncSettings;
   isSyncActive: boolean;
+  saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   onSettingsChange: (settings: ProfileSyncSettings) => void;
   onRunSync: (mode: AutoSyncMode) => void;
 }
@@ -23,6 +24,7 @@ export const ProfileSettings = ({
   user,
   settings,
   isSyncActive,
+  saveStatus,
   onSettingsChange,
   onRunSync,
 }: ProfileSettingsProps) => {
@@ -71,6 +73,21 @@ export const ProfileSettings = ({
             />
             <span>{settings.automaticSyncEnabled ? 'On' : 'Off'}</span>
           </label>
+        </div>
+
+        <div className="settings-save-state" data-state={saveStatus} aria-live="polite">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>
+            {saveStatus === 'saving'
+              ? 'Saving sync settings'
+              : saveStatus === 'saved'
+                ? `Sync settings saved${settings.updatedAt ? ` ${formatSyncTime(settings.updatedAt)}` : ''}`
+                : saveStatus === 'error'
+                  ? 'Sync settings could not be saved'
+                  : settings.updatedAt
+                    ? `Sync settings saved ${formatSyncTime(settings.updatedAt)}`
+                    : 'Changes save automatically'}
+          </span>
         </div>
 
         <div className="settings-grid">

@@ -32,6 +32,8 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
   const [summary, setSummary] = useState(profile.interestSummary);
   const [customTheme, setCustomTheme] = useState('');
   const [customCategory, setCustomCategory] = useState('');
+  const [themeSearch, setThemeSearch] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -43,6 +45,14 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
   const customThemes = useMemo(
     () => themes.filter((theme) => !defaultNewsInterests.includes(theme)),
     [themes],
+  );
+  const visibleDefaultThemes = useMemo(
+    () => defaultNewsInterests.filter((theme) => theme.toLowerCase().includes(themeSearch.trim().toLowerCase())),
+    [themeSearch],
+  );
+  const visibleSourceCategories = useMemo(
+    () => sourceCategories.filter((category) => category.toLowerCase().includes(categorySearch.trim().toLowerCase())),
+    [categorySearch, sourceCategories],
   );
   const remainingThemeCount = Math.max(MINIMUM_INTERESTS - themes.length, 0);
   const hasUnsavedChanges = useMemo(
@@ -145,8 +155,17 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
           </p>
         </div>
 
+        <label className="customization-field customization-field--compact">
+          Find themes
+          <input
+            value={themeSearch}
+            onChange={(event) => setThemeSearch(event.target.value)}
+            placeholder="Search default themes"
+          />
+        </label>
+
         <div className="interest-grid" aria-label="Available themes">
-          {defaultNewsInterests.map((theme) => {
+          {visibleDefaultThemes.map((theme) => {
             const isSelected = themes.includes(theme);
 
             return (
@@ -215,9 +234,20 @@ export const CustomizationPage = ({ profile, error, onSave, onDirtyChange }: Cus
           </div>
         </label>
 
+        {sourceCategories.length > 8 ? (
+          <label className="customization-field customization-field--compact">
+            Find categories
+            <input
+              value={categorySearch}
+              onChange={(event) => setCategorySearch(event.target.value)}
+              placeholder="Search saved groups"
+            />
+          </label>
+        ) : null}
+
         {sourceCategories.length > 0 ? (
           <div className="editable-chip-list" aria-label="Saved source categories">
-            {sourceCategories.map((category) => (
+            {visibleSourceCategories.map((category) => (
               <button
                 type="button"
                 key={category}

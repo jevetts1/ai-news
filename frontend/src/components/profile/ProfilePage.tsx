@@ -24,6 +24,7 @@ interface ProfilePageProps {
   needsLlm: boolean;
   syncSettings: ProfileSyncSettings;
   isSyncActive: boolean;
+  syncSettingsSaveStatus: 'idle' | 'saving' | 'saved' | 'error';
   onSavePreferences: (themes: string[], summary: string, sourceCategories: string[]) => Promise<void>;
   onDirtyChange: (isDirty: boolean) => void;
   onBeforeTabChange: () => boolean;
@@ -50,6 +51,7 @@ export const ProfilePage = ({
   needsLlm,
   syncSettings,
   isSyncActive,
+  syncSettingsSaveStatus,
   onSavePreferences,
   onDirtyChange,
   onBeforeTabChange,
@@ -123,6 +125,7 @@ export const ProfilePage = ({
           user={user}
           settings={syncSettings}
           isSyncActive={isSyncActive}
+          saveStatus={syncSettingsSaveStatus}
           onSettingsChange={onSyncSettingsChange}
           onRunSync={onRunSync}
         />

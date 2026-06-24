@@ -1,5 +1,5 @@
-import { Check, Pencil, Power, RefreshCw, Rss, Save, Trash2, X } from 'lucide-react';
-import { FormEvent, KeyboardEvent, MouseEvent, useState } from 'react';
+import { ArrowRight, Check, Pencil, Power, RefreshCw, Rss, Save, Trash2, X } from 'lucide-react';
+import { FormEvent, useState } from 'react';
 import type { NewSourceInput, RssSource } from '../../types/news';
 import { formatCompactNumber, formatSyncTime } from '../../utils/formatters';
 import { ScoreMeter } from '../ui/ScoreMeter';
@@ -95,26 +95,6 @@ const SourceCard = ({
 
   const openSourceFeed = () => onSelectSource(source.id);
 
-  const shouldIgnoreCardClick = (target: EventTarget | null) =>
-    target instanceof HTMLElement && Boolean(target.closest('button, a, input, select, textarea, label'));
-
-  const handleCardClick = (event: MouseEvent<HTMLElement>) => {
-    if (shouldIgnoreCardClick(event.target)) {
-      return;
-    }
-
-    openSourceFeed();
-  };
-
-  const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
-      return;
-    }
-
-    event.preventDefault();
-    openSourceFeed();
-  };
-
   if (isEditing) {
     return (
       <article className="source-card" data-enabled={source.enabled}>
@@ -173,16 +153,12 @@ const SourceCard = ({
 
   return (
     <article
-      className="source-card source-card--clickable"
+      className="source-card"
       data-enabled={source.enabled}
-      onClick={handleCardClick}
-      onKeyDown={handleCardKeyDown}
-      role="button"
-      tabIndex={0}
-      aria-label={`View feed from ${source.name}`}
+      data-syncing={isParsing}
     >
       <div className="source-card__header">
-        <div className="source-card__main">
+        <button type="button" className="source-card__main source-card__main-button" onClick={openSourceFeed}>
           <div className="source-card__icon">
             <Rss size={18} aria-hidden="true" />
           </div>
@@ -190,7 +166,11 @@ const SourceCard = ({
             <h2>{source.name}</h2>
             <p>{source.url}</p>
           </div>
-        </div>
+          <span className="source-card__open-hint">
+            View feed
+            <ArrowRight size={15} aria-hidden="true" />
+          </span>
+        </button>
         <div className="source-card__actions">
           <button
             type="button"
@@ -257,7 +237,8 @@ const SourceCard = ({
           })}
         </div>
         <span>{formatCompactNumber(source.storyCount)} stories</span>
-        <span>Synced {formatSyncTime(source.lastSyncedAt)}</span>
+        <span>Last synced {formatSyncTime(source.lastSyncedAt)}</span>
+        {isParsing ? <span className="source-card__sync-chip">Syncing this source</span> : null}
       </div>
       <ScoreMeter label="Avg relevance to you" value={source.averageRelevance} tone="relevance" />
     </article>

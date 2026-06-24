@@ -1,13 +1,14 @@
-import { Archive, Flame, LayoutList, LogOut, Newspaper, Settings2, UserCircle } from 'lucide-react';
+import { Archive, Home, LayoutList, LogOut, Newspaper, Settings2, UserCircle } from 'lucide-react';
 import type { AuthUser } from '../../types/auth';
 import { formatCompactNumber } from '../../utils/formatters';
 import { BrandMark } from '../ui/BrandMark';
 
-type View = 'headlines' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
+type View = 'home' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
 
 interface AppShellProps {
   activeView: View;
   unreadCount: number;
+  newBriefCount: number;
   needsSources: boolean;
   needsLlm: boolean;
   user: AuthUser;
@@ -19,6 +20,7 @@ interface AppShellProps {
 export const AppShell = ({
   activeView,
   unreadCount,
+  newBriefCount,
   needsSources,
   needsLlm,
   user,
@@ -42,11 +44,11 @@ export const AppShell = ({
         <nav className="sidebar__nav">
           <button
             type="button"
-            className={activeView === 'headlines' ? 'is-active' : ''}
-            onClick={() => onViewChange('headlines')}
+            className={activeView === 'home' ? 'is-active' : ''}
+            onClick={() => onViewChange('home')}
           >
-            <Flame size={18} aria-hidden="true" />
-            Headlines
+            <Home size={18} aria-hidden="true" />
+            Home
           </button>
           <button
             type="button"
@@ -55,6 +57,7 @@ export const AppShell = ({
           >
             <LayoutList size={18} aria-hidden="true" />
             Today's Brief
+            {newBriefCount > 0 ? <span className="nav-badge nav-badge--new">New</span> : null}
           </button>
           <button
             type="button"

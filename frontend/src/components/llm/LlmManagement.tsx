@@ -452,7 +452,7 @@ export const LlmManagement = ({ config, providers, onSave, onSetActive, onUpdate
                 </div>
               </label>
               <div className="llm-edit-form__pricing-note">
-                <span>Optional token pricing</span>
+                <span>Token pricing</span>
                 <small>Leave either field blank to treat that side as zero cost.</small>
               </div>
               <label>

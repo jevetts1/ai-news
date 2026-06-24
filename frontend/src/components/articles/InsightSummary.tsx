@@ -5,7 +5,7 @@ import { formatCompactNumber } from '../../utils/formatters';
 interface InsightSummaryProps {
   articles: Article[];
   sources: RssSource[];
-  variant?: 'overview' | 'today';
+  variant?: 'overview' | 'today' | 'source';
 }
 
 const average = (values: number[]) =>
@@ -21,6 +21,13 @@ export const InsightSummary = ({ articles, sources, variant = 'overview' }: Insi
         { label: "Today's average overall impact", value: average(articles.map((article) => article.score.impact)), icon: Activity },
         { label: "Today's average relevance to you", value: average(articles.map((article) => article.score.relevance)), icon: Target },
       ]
+    : variant === 'source'
+      ? [
+          { label: 'Stories from this source', value: articles.length, icon: Newspaper, compact: true },
+          { label: 'Unread', value: unreadStories, icon: CheckCircle2, compact: true },
+          { label: 'Avg overall impact', value: average(articles.map((article) => article.score.impact)), icon: Activity },
+          { label: 'Avg relevance to you', value: average(articles.map((article) => article.score.relevance)), icon: Target },
+        ]
     : [
         { label: 'Stories tracked', value: articles.length, icon: Newspaper, compact: true },
         { label: 'Unread', value: unreadStories, icon: CheckCircle2, compact: true },

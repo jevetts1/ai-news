@@ -1,4 +1,5 @@
 import { RotateCcw, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { NewsFilters as NewsFiltersType } from '../../types/news';
 import { formatCompactNumber } from '../../utils/formatters';
 
@@ -12,9 +13,19 @@ interface NewsFiltersProps {
 }
 
 export const NewsFilters = ({ filters, resultCount, sourceCategories, themes, onChange, onReset }: NewsFiltersProps) => {
+  const [categorySearch, setCategorySearch] = useState('');
+  const [themeSearch, setThemeSearch] = useState('');
   const update = <Key extends keyof NewsFiltersType>(key: Key, value: NewsFiltersType[Key]) => {
     onChange({ ...filters, [key]: value });
   };
+  const visibleCategories = useMemo(
+    () => sourceCategories.filter((category) => category.toLowerCase().includes(categorySearch.trim().toLowerCase())),
+    [categorySearch, sourceCategories],
+  );
+  const visibleThemes = useMemo(
+    () => themes.filter((theme) => theme.toLowerCase().includes(themeSearch.trim().toLowerCase())),
+    [themeSearch, themes],
+  );
 
   return (
     <section className="filter-panel" aria-label="Article filters">
@@ -31,9 +42,18 @@ export const NewsFilters = ({ filters, resultCount, sourceCategories, themes, on
       <div className="filter-grid">
         <label>
           Source category
+          {sourceCategories.length > 12 ? (
+            <input
+              className="filter-option-search"
+              value={categorySearch}
+              onChange={(event) => setCategorySearch(event.target.value)}
+              placeholder="Find a category"
+              aria-label="Find a source category"
+            />
+          ) : null}
           <select value={filters.sourceCategory} onChange={(event) => update('sourceCategory', event.target.value)}>
             <option value="All">All categories</option>
-            {sourceCategories.map((category) => (
+            {visibleCategories.map((category) => (
               <option value={category} key={category}>
                 {category}
               </option>
@@ -43,9 +63,18 @@ export const NewsFilters = ({ filters, resultCount, sourceCategories, themes, on
 
         <label>
           Theme
+          {themes.length > 12 ? (
+            <input
+              className="filter-option-search"
+              value={themeSearch}
+              onChange={(event) => setThemeSearch(event.target.value)}
+              placeholder="Find a theme"
+              aria-label="Find a theme"
+            />
+          ) : null}
           <select value={filters.theme} onChange={(event) => update('theme', event.target.value)}>
             <option value="All">All themes</option>
-            {themes.map((theme) => (
+            {visibleThemes.map((theme) => (
               <option value={theme} key={theme}>
                 {theme}
               </option>

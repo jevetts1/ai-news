@@ -1,13 +1,6 @@
 ### Quick polish
 
-1. Show clearer info about failed parses. Low priority for now.
-2. Make source hover/open affordances cleaner and less clunky.
-3. Make it more obvious that sync settings are saved.
-4. Add a new-brief pill to Today's Brief when a brief has been generated but not viewed yet.
-5. Make Today's Brief clearer about its article window and whether it is based on today only.
-6. Show obvious feedback when an individual source is syncing.
-7. Stress-test categories/themes when a user has lots of them, then add overflow/search/grouping if needed.
-8. Remove "brief" from after the category name in today's briefs. 
+1. don't like the review failed parses. looks a bit gross, make it look more clickable and less like the whole thing failed.
 
 ### Larger implementation
 
@@ -23,6 +16,7 @@
 10. Perform security analysis on containers and routes, including auth and rate-limit checks around parsing/sync routes.
 11. Make Today's Articles use a rolling past-24-hours window, or offer a switch between calendar day and past 24 hours.
 12. Add images where useful in headlines, briefs, feeds, and article cards.
+13. work on prompt engineering. better summarisation prompts, better and more robust brief prompts, tighter rating schemes. maybe include shock factor as part of impact?
 
 ### Done
 
@@ -41,7 +35,18 @@
 13. Removed the Both brief focus option and gave Impact/Relevance distinct selected colors.
 14. Kept the current app page when refreshing.
 15. Used compact number formatting in compact UI surfaces such as model cards, source cards, filter counts, and nav badges.
+16. Showed clearer failed-parse details after syncs.
+17. Cleaned up source feed open affordances and individual source sync feedback.
+18. Made sync settings save state visible.
+19. Added new-brief badges for generated briefs that have not been viewed.
+20. Clarified that Today's Brief uses today's calendar-day article window.
+21. Added search and overflow handling for long theme/category lists.
+22. Removed repeated "brief" wording from category brief titles.
+23. Removed "Active feeds" from the single-source summary.
+24. Showed last-synced timing in article and brief sync controls.
+25. Split Today's Brief back into one overall daily brief and added weekly category signals below it.
 
 ### Feature backlog
 
 1. Add article like/dislike feedback and use embeddings, clustering, similarity scores, bandits, or logistic ranking to improve recommendations over time.
+2. Make it more mobile friendly: have a system kind of like tiktok where you scroll or swipe through today's articles that are recommneded for you, and then when you get to the end there is some cool effect or something.
