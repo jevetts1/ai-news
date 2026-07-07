@@ -48,6 +48,7 @@ class SummaryService:
         return DailyBriefing(
             date=datetime.now(UTC),
             category=(briefing_category or "").strip(),
+            briefing_focus=focus,
             headline=briefing.headline,
             summary=briefing.summary,
             why_it_matters=briefing.why_it_matters,

@@ -616,10 +616,27 @@ a {
 .sync-status__failures summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--red);
+  gap: 5px;
+  color: var(--muted);
   cursor: pointer;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+  padding: 3px 8px;
+  border-radius: 6px;
+  transition: background 120ms ease;
+}
+
+.sync-status__failures summary:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.sync-status__failures-chevron {
+  flex-shrink: 0;
+  transition: transform 200ms ease;
+}
+
+.sync-status__failures[open] .sync-status__failures-chevron {
+  transform: rotate(180deg);
 }
 
 .sync-status__failures ul {
@@ -633,7 +650,7 @@ a {
 }
 
 .sync-status__failures p {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
   color: var(--muted);
   font-size: 0.82rem;
 }

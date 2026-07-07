@@ -84,6 +84,7 @@ create table if not exists public.daily_briefings (
   user_id uuid not null references auth.users(id) on delete cascade,
   briefing_date date not null,
   briefing_category text not null default '',
+  briefing_focus text not null default 'balanced',
   headline text not null,
   summary text not null,
   why_it_matters text not null,
@@ -92,7 +93,7 @@ create table if not exists public.daily_briefings (
   llm_model text not null,
   prompt_version text not null,
   created_at timestamptz not null default now(),
-  unique (user_id, briefing_date, briefing_category)
+  unique (user_id, briefing_date, briefing_category, briefing_focus)
 );
 
 create table if not exists public.sync_jobs (

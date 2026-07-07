@@ -65,7 +65,7 @@ export interface RssSource {
   url: string;
   categoryHint: SourceCategory;
   enabled: boolean;
-  lastSyncedAt: string;
+  lastSyncedAt: string | null;
   storyCount: number;
   averageRelevance: number;
 }
@@ -216,4 +216,5 @@ export interface DailyBriefing {
   articleReferences: DailyBriefingReference[];
   llmModel: string;
   promptVersion: string;
+  briefingFocus: BriefingFocus;
 }

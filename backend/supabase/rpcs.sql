@@ -24,14 +24,16 @@ alter table public.articles add column if not exists is_read boolean not null de
 alter table public.user_interest_profiles add column if not exists source_categories text[] not null default '{}';
 alter table public.daily_briefings add column if not exists article_references jsonb not null default '[]'::jsonb;
 alter table public.daily_briefings add column if not exists briefing_category text not null default '';
+alter table public.daily_briefings add column if not exists briefing_focus text not null default 'balanced';
 alter table public.user_llm_credentials add column if not exists is_active boolean not null default false;
 alter table public.user_llm_credentials add column if not exists input_token_cost_per_million numeric(12, 6);
 alter table public.user_llm_credentials add column if not exists output_token_cost_per_million numeric(12, 6);
 alter table public.user_llm_credentials drop constraint if exists user_llm_credentials_user_id_provider_label_key;
 alter table public.daily_briefings drop constraint if exists daily_briefings_user_id_briefing_date_key;
 alter table public.daily_briefings drop constraint if exists daily_briefings_user_id_briefing_date_briefing_category_key;
-alter table public.daily_briefings add constraint daily_briefings_user_id_briefing_date_briefing_category_key
-  unique (user_id, briefing_date, briefing_category);
+alter table public.daily_briefings drop constraint if exists daily_briefings_user_id_briefing_date_briefing_category_briefing_focus_key;
+alter table public.daily_briefings add constraint daily_briefings_user_id_briefing_date_briefing_category_briefing_focus_key
+  unique (user_id, briefing_date, briefing_category, briefing_focus);
 
 create table if not exists public.user_sync_preferences (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -388,7 +390,7 @@ as $$
       'url', source.feed_url,
       'categoryHint', source.category_hint,
       'enabled', source.enabled,
-      'lastSyncedAt', source.updated_at,
+      'lastSyncedAt', sync_stats.last_synced_at,
       'storyCount', coalesce(stats.story_count, 0),
       'averageRelevance', coalesce(stats.average_relevance, 0)
     ) order by source.created_at desc
@@ -402,6 +404,24 @@ as $$
     where article.user_id = auth.uid()
       and article.source_id = source.id
   ) stats on true
+  left join lateral (
+    select max(job.finished_at) as last_synced_at
+    from public.sync_jobs job
+    where job.user_id = auth.uid()
+      and job.status = 'completed'
+      and job.finished_at is not null
+      and job.created_at >= source.created_at
+      and coalesce((job.request->>'briefing_only')::boolean, false) = false
+      and coalesce(
+        nullif(job.result->>'source_count', '')::int,
+        nullif(job.result->'feed_sync'->>'source_count', '')::int,
+        0
+      ) > 0
+      and (
+        job.request->>'source_id' is null
+        or job.request->>'source_id' = source.id::text
+      )
+  ) sync_stats on true
   where source.user_id = auth.uid();
 $$;
 
@@ -438,7 +458,7 @@ begin
     'url', saved.feed_url,
     'categoryHint', saved.category_hint,
     'enabled', saved.enabled,
-    'lastSyncedAt', saved.updated_at,
+    'lastSyncedAt', null,
     'storyCount', 0,
     'averageRelevance', 0
   );
@@ -842,7 +862,8 @@ $$;
 
 create or replace function public.get_daily_briefing(
   p_briefing_date date default current_date,
-  p_briefing_category text default ''
+  p_briefing_category text default '',
+  p_briefing_focus text default 'impact'
 )
 returns jsonb
 language sql
@@ -854,6 +875,7 @@ as $$
       select jsonb_build_object(
         'date', briefing_date,
         'category', briefing_category,
+        'briefingFocus', briefing_focus,
         'headline', headline,
         'summary', summary,
         'whyItMatters', why_it_matters,
@@ -866,6 +888,7 @@ as $$
       where user_id = auth.uid()
         and briefing_date = p_briefing_date
         and briefing_category = coalesce(nullif(trim(p_briefing_category), ''), '')
+        and briefing_focus = p_briefing_focus
     ),
     'null'::jsonb
   );

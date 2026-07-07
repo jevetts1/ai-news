@@ -237,7 +237,7 @@ const SourceCard = ({
           })}
         </div>
         <span>{formatCompactNumber(source.storyCount)} stories</span>
-        <span>Last synced {formatSyncTime(source.lastSyncedAt)}</span>
+        <span>Last synced {source.lastSyncedAt ? formatSyncTime(source.lastSyncedAt) : 'Not yet'}</span>
         {isParsing ? <span className="source-card__sync-chip">Syncing this source</span> : null}
       </div>
       <ScoreMeter label="Avg relevance to you" value={source.averageRelevance} tone="relevance" />

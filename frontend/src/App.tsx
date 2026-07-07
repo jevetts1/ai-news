@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, RefreshCw, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, X, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
 import { HomeSection } from './components/articles/HomeSection';
@@ -145,6 +145,7 @@ export const App = () => {
   const [syncSettingsSaveStatus, setSyncSettingsSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [viewedBriefKeys, setViewedBriefKeys] = useState<string[]>(readViewedBriefKeys);
   const isAutomaticSyncRunning = useRef(false);
+  const isBriefingFocusInitialMount = useRef(true);
   const syncSettingsRequestId = useRef(0);
   const { user, status, error, notice, signIn, signUp, signOut } = useAuth();
   const isAuthenticated = status === 'authenticated' && user !== null;
@@ -159,6 +160,7 @@ export const App = () => {
     articles,
     sources,
     dailyBriefing,
+    dailyBriefingFocus,
     llmConfig,
     llmProviders,
     isLoading,
@@ -183,6 +185,7 @@ export const App = () => {
     cancelFeedSync,
     syncHeadlines,
     cancelHeadlineSync,
+    reloadDailyBriefing,
   } = useNewsData(user?.id ?? null, isAuthenticated && hasCompletedInterests);
   const articlesWithSourceCategories = useMemo(() => {
     const sourceCategoryById = new Map(sources.map((source) => [source.id, source.categoryHint]));
@@ -243,10 +246,13 @@ export const App = () => {
   const selectedBriefKey = briefKeyFor(dailyBriefing);
   const newBriefCount = selectedBriefKey && !viewedBriefKeys.includes(selectedBriefKey) ? 1 : 0;
   const latestSourceSyncAt = useMemo(
-    () => sources
-      .map((source) => source.lastSyncedAt)
-      .filter(Boolean)
-      .sort((first, second) => new Date(second).getTime() - new Date(first).getTime())[0] ?? null,
+    () => {
+      const syncTimes = sources
+        .map((source) => source.lastSyncedAt)
+        .filter((syncedAt): syncedAt is string => Boolean(syncedAt));
+
+      return syncTimes.sort((first, second) => new Date(second).getTime() - new Date(first).getTime())[0] ?? null;
+    },
     [sources],
   );
   const themeOptions = useMemo(
@@ -477,6 +483,15 @@ export const App = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeView, hasCompletedInterests, isAuthenticated, selectedSourceId]);
 
+  useEffect(() => {
+    if (isBriefingFocusInitialMount.current) {
+      isBriefingFocusInitialMount.current = false;
+      return;
+    }
+
+    reloadDailyBriefing(briefingFocus);
+  }, [briefingFocus]);
+
   const syncFailures = lastSyncResult?.failures ?? [];
   const syncStatus = syncSummary && !isSyncSummaryDismissed ? (
     <div className="sync-status" data-state={syncError ? 'error' : 'ok'}>
@@ -485,15 +500,15 @@ export const App = () => {
         {syncFailures.length > 0 ? (
           <details className="sync-status__failures">
             <summary>
-              <AlertTriangle size={15} aria-hidden="true" />
-              Review failed parses
+              <ChevronDown size={14} aria-hidden="true" className="sync-status__failures-chevron" />
+              {syncFailures.length} error{syncFailures.length !== 1 ? 's' : ''}
             </summary>
             <ul>
               {syncFailures.slice(0, 6).map((failure) => (
                 <li key={failure}>{failure}</li>
               ))}
             </ul>
-            {syncFailures.length > 6 ? <p>{syncFailures.length - 6} more failures hidden.</p> : null}
+            {syncFailures.length > 6 ? <p>{syncFailures.length - 6} more not shown.</p> : null}
           </details>
         ) : null}
       </div>
@@ -553,27 +568,36 @@ export const App = () => {
       </button>
     </div>
   );
-  const handleBriefingSync = async () => {
+  const handleBriefingSync = async (briefingOnly = false) => {
     if (isSyncingHeadlines) {
       cancelHeadlineSync();
       return;
     }
 
-    await syncHeadlines(undefined, briefingFocus);
+    await syncHeadlines(undefined, briefingFocus, briefingOnly);
   };
   const headlineSyncAction = (
     <div className="sync-action" data-state={isSyncingHeadlines ? 'active' : 'idle'}>
       <span className="sync-action__label">
-        Briefing sync
+        Briefing
         {latestSourceSyncAt ? <small>{formatSyncTime(latestSourceSyncAt)}</small> : null}
       </span>
       <button
         type="button"
         className={`sync-action__button${isSyncingHeadlines ? ' is-cancel' : ''}`}
-        onClick={() => void handleBriefingSync()}
+        onClick={() => void handleBriefingSync(false)}
       >
         {isSyncingHeadlines ? <XCircle size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
         {isSyncingHeadlines ? 'Cancel' : 'Sync'}
+      </button>
+      <button
+        type="button"
+        className="sync-action__button"
+        disabled={isSyncingHeadlines}
+        onClick={() => void handleBriefingSync(true)}
+      >
+        <RefreshCw size={17} aria-hidden="true" />
+        Generate
       </button>
     </div>
   );

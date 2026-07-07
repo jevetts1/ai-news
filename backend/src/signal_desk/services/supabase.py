@@ -52,6 +52,7 @@ class NewsRepository:
             "feed_url": str(source.feed_url),
             "category_hint": source.category_hint,
             "enabled": source.enabled,
+            "updated_at": datetime.now(UTC).isoformat(),
         }
         result = (
             self._supabase.service_client.table("feed_sources")
@@ -224,6 +225,7 @@ class NewsRepository:
             "user_id": user_id,
             "briefing_date": briefing.date.date().isoformat(),
             "briefing_category": category,
+            "briefing_focus": briefing.briefing_focus,
             "headline": briefing.headline,
             "summary": briefing.summary,
             "why_it_matters": briefing.why_it_matters,
@@ -236,7 +238,7 @@ class NewsRepository:
         }
         result = (
             self._supabase.service_client.table("daily_briefings")
-            .upsert(payload, on_conflict="user_id,briefing_date,briefing_category")
+            .upsert(payload, on_conflict="user_id,briefing_date,briefing_category,briefing_focus")
             .execute()
         )
         return result.data[0] if result.data else payload

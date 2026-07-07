@@ -17,6 +17,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
   const [articles, setArticles] = useState<Article[]>([]);
   const [sources, setSources] = useState<RssSource[]>([]);
   const [dailyBriefing, setDailyBriefing] = useState<DailyBriefing | null>(null);
+  const [dailyBriefingFocus, setDailyBriefingFocus] = useState<BriefingFocus>('impact');
   const [llmProviders, setLlmProviders] = useState<LlmProviderConfig[]>([]);
   const [llmConfig, setLlmConfig] = useState<LlmProviderConfig>({
     id: '',
@@ -50,7 +51,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
       newsApi.getSources(),
       newsApi.getLlmConfig(),
       newsApi.getLlmProviders(),
-      newsApi.getDailyBriefing(),
+      newsApi.getDailyBriefing(undefined, dailyBriefingFocus),
     ]);
 
     setArticles(nextArticles);
@@ -58,6 +59,12 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     setLlmConfig(nextLlmConfig);
     setLlmProviders(nextLlmProviders);
     setDailyBriefing(nextDailyBriefing);
+  };
+
+  const reloadDailyBriefing = async (focus: BriefingFocus) => {
+    const nextBriefing = await newsApi.getDailyBriefing(undefined, focus);
+    setDailyBriefing(nextBriefing);
+    setDailyBriefingFocus(focus);
   };
 
   useEffect(() => {
@@ -93,7 +100,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
       newsApi.getSources(),
       newsApi.getLlmConfig(),
       newsApi.getLlmProviders(),
-      newsApi.getDailyBriefing(),
+      newsApi.getDailyBriefing(undefined, 'impact'),
     ]).then(([nextArticles, nextSources, nextLlmConfig, nextLlmProviders, nextDailyBriefing]) => {
       if (!isMounted) {
         return;
@@ -104,6 +111,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
       setLlmConfig(nextLlmConfig);
       setLlmProviders(nextLlmProviders);
       setDailyBriefing(nextDailyBriefing);
+      setDailyBriefingFocus('impact');
       setIsLoading(false);
     });
 
@@ -283,7 +291,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     setSyncingSourceId(null);
   };
 
-  const syncHeadlines = async (category?: string, focus: BriefingFocus = 'balanced') => {
+  const syncHeadlines = async (category?: string, focus: BriefingFocus = 'balanced', briefingOnly?: boolean) => {
     if (isSyncingHeadlines) {
       return;
     }
@@ -310,6 +318,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
         setSyncProgress,
         category,
         focus,
+        briefingOnly,
       );
       setLastSyncResult({
         ...result.feedSync,
@@ -351,6 +360,7 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     articles,
     sources,
     dailyBriefing,
+    dailyBriefingFocus,
     llmConfig,
     llmProviders,
     isLoading,
@@ -376,5 +386,6 @@ export const useNewsData = (userId: string | null, enabled = true) => {
     cancelFeedSync,
     syncHeadlines,
     cancelHeadlineSync,
+    reloadDailyBriefing,
   };
 };

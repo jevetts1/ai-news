@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 
 from signal_desk.core.config import Settings
 from signal_desk.models.news import (
+    DailyBriefing,
     FeedSyncRequest,
     FeedSyncResult,
     HeadlineSyncResult,
@@ -348,6 +349,24 @@ class SyncJobRunner:
                 failures=[*sync_result.failures, "No parsed articles available for briefing."],
             )
 
+        impact_briefing: DailyBriefing | None = None
+        relevance_briefing: DailyBriefing | None = None
+        failures: list[str] = list(sync_result.failures)
+
+        def make_llm_client() -> LlmClient:
+            return LlmClient(
+                llm,
+                usage_recorder=lambda usage: self._repository.record_llm_usage(
+                    user_id=request.user_id,
+                    llm_credential_id=llm_credential_id,
+                    provider_label=provider_label,
+                    base_url=str(llm.base_url),
+                    model=llm.model,
+                    usage=usage,
+                ),
+            )
+
+        # Generate impact briefing
         try:
             if should_cancel is not None and await should_cancel():
                 raise asyncio.CancelledError
@@ -355,46 +374,61 @@ class SyncJobRunner:
                 progress,
                 status="running",
                 phase="building_briefing",
-                message=f"Building the {request.briefing_category or 'daily'} briefing.",
+                message="Building impact briefing.",
                 current=min(progress_start + 1, progress_total),
                 total=progress_total,
             )
-            briefing = await SummaryService().build_daily_briefing(
+            impact_briefing = await SummaryService().build_daily_briefing(
                 articles,
-                LlmClient(
-                    llm,
-                    usage_recorder=lambda usage: self._repository.record_llm_usage(
-                        user_id=request.user_id,
-                        llm_credential_id=llm_credential_id,
-                        provider_label=provider_label,
-                        base_url=str(llm.base_url),
-                        model=llm.model,
-                        usage=usage,
-                    ),
-                ),
+                make_llm_client(),
                 preferences,
                 request.briefing_category,
-                request.briefing_focus,
+                "impact",
             )
             await self._repository.upsert_daily_briefing(
                 request.user_id,
-                briefing,
+                impact_briefing,
                 request.briefing_category,
             )
         except asyncio.CancelledError:
             raise
-        except Exception as error:  # noqa: BLE001 - return feed sync plus briefing failure
-            return HeadlineSyncResult(
-                user_id=request.user_id,
-                feed_sync=sync_result,
-                failures=[*sync_result.failures, f"Daily briefing: {error}"],
+        except Exception as error:  # noqa: BLE001
+            failures.append(f"Impact briefing: {error}")
+
+        # Generate relevance briefing
+        try:
+            if should_cancel is not None and await should_cancel():
+                raise asyncio.CancelledError
+            await self._publish(
+                progress,
+                status="running",
+                phase="building_briefing",
+                message="Building relevance briefing.",
+                current=min(progress_start + 2, progress_total),
+                total=progress_total,
             )
+            relevance_briefing = await SummaryService().build_daily_briefing(
+                articles,
+                make_llm_client(),
+                preferences,
+                request.briefing_category,
+                "relevance",
+            )
+            await self._repository.upsert_daily_briefing(
+                request.user_id,
+                relevance_briefing,
+                request.briefing_category,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            failures.append(f"Relevance briefing: {error}")
 
         return HeadlineSyncResult(
             user_id=request.user_id,
             feed_sync=sync_result,
-            briefing=briefing,
-            failures=sync_result.failures,
+            briefing=impact_briefing,
+            failures=failures,
         )
 
     async def _publish(

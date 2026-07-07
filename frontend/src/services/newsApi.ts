@@ -180,6 +180,11 @@ type ArticlePayload = Article & {
   score_reasoning?: unknown;
 };
 
+type SourcePayload = Omit<RssSource, 'lastSyncedAt'> & {
+  lastSyncedAt?: string | null;
+  last_synced_at?: string | null;
+};
+
 const normalizeArticle = (article: ArticlePayload): Article => {
   const themes = normalizeStringArray(article.themes).length > 0
     ? normalizeStringArray(article.themes)
@@ -197,9 +202,10 @@ const normalizeArticle = (article: ArticlePayload): Article => {
   };
 };
 
-const normalizeSource = (source: RssSource): RssSource => ({
+const normalizeSource = (source: SourcePayload): RssSource => ({
   ...source,
   categoryHint: source.categoryHint ?? '',
+  lastSyncedAt: source.lastSyncedAt ?? source.last_synced_at ?? null,
 });
 
 const syncSettingsStorageKey = (userId: string) => `signal-desk-sync-settings-${userId}`;
@@ -628,10 +634,11 @@ export const newsApi = {
     return [...llmProviders];
   },
 
-  async getDailyBriefing(category?: string): Promise<DailyBriefing | null> {
+  async getDailyBriefing(category?: string, focus: BriefingFocus = 'impact'): Promise<DailyBriefing | null> {
     if (isSupabaseConfigured) {
       return callRpc<DailyBriefing | null>('get_daily_briefing', {
         p_briefing_category: category?.trim() || '',
+        p_briefing_focus: focus || 'impact',
       });
     }
 
@@ -1118,6 +1125,7 @@ export const newsApi = {
     onProgress?: (event: SyncProgressEvent) => void,
     category?: string,
     focus: BriefingFocus = 'balanced',
+    briefingOnly?: boolean,
   ): Promise<HeadlineSyncResult> {
     if (isSupabaseConfigured) {
       if (!userId) {
@@ -1132,12 +1140,12 @@ export const newsApi = {
         undefined,
         category,
         focus,
-        Boolean(category?.trim()),
+        briefingOnly ?? Boolean(category?.trim()),
       );
       return toHeadlineSyncResult(result);
     }
 
-    const feedSync = category?.trim()
+    const feedSync = briefingOnly || Boolean(category?.trim())
       ? {
           userId: userId ?? 'demo-user',
           sourceCount: 0,

@@ -172,6 +172,7 @@ class ParsedArticle(BaseModel):
 class DailyBriefing(BaseModel):
     date: datetime
     category: str = ""
+    briefing_focus: str = "balanced"
     headline: str
     summary: str
     why_it_matters: str
@@ -252,3 +253,4 @@ class BriefingRequest(BaseModel):
     articles: list[ParsedArticle]
     llm: UserLlmConfig
     preferences: UserPreferences = Field(default_factory=UserPreferences)
+    briefing_focus: str = "balanced"
