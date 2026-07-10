@@ -458,6 +458,8 @@ const pollSyncJob = async <Result>(
   signal?.addEventListener('abort', abortHandler, { once: true });
 
   try {
+    let cancelingConsecutivePolls = 0;
+
     while (true) {
       if (signal?.aborted) {
         throw new DOMException('The operation was aborted.', 'AbortError');
@@ -482,6 +484,16 @@ const pollSyncJob = async <Result>(
 
       if (event.status === 'canceled') {
         throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+
+      if (event.status === 'canceling') {
+        cancelingConsecutivePolls++;
+        if (cancelingConsecutivePolls >= 15) {
+          // Worker may be dead — treat stuck canceling as canceled
+          throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+      } else {
+        cancelingConsecutivePolls = 0;
       }
 
       await abortableDelay(1000, signal);
