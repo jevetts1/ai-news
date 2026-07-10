@@ -79,7 +79,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const numberOrZero = (value: unknown): number => {
   const numberValue = Number(value);
-  return Number.isFinite(numberValue) ? Math.max(0, Math.min(100, Math.round(numberValue))) : 0;
+  return Number.isFinite(numberValue) ? Math.max(0, Math.min(100, numberValue)) : 0;
+};
+
+const mapRubricToDisplay = (rubricScore: number): number => {
+  const clamped = Math.max(0, Math.min(5, rubricScore));
+  if (clamped <= 1) return clamped * 10;
+  if (clamped <= 2) return 10 + (clamped - 1) * 20;
+  if (clamped <= 3) return 30 + (clamped - 2) * 20;
+  if (clamped <= 4) return 50 + (clamped - 3) * 25;
+  return 75 + (clamped - 4) * 25;
 };
 
 const averageScore = (scores: number[]): number => {
@@ -89,10 +98,14 @@ const averageScore = (scores: number[]): number => {
     : Math.round(validScores.reduce((total, score) => total + score, 0) / validScores.length);
 };
 
-const normalizeScoreComponent = (value: unknown): ScoreComponent => {
+const normalizeScoreComponent = (value: unknown, isRubric = false): ScoreComponent => {
   const component = isRecord(value) ? value : {};
+  const rawScore = Number(component.score);
+  const displayScore = Number.isFinite(rawScore)
+    ? (isRubric ? mapRubricToDisplay(rawScore) : rawScore)
+    : 0;
   return {
-    score: numberOrZero(component.score),
+    score: Math.max(0, Math.min(100, displayScore)),
     reasoning: String(component.reasoning ?? ''),
   };
 };
@@ -110,11 +123,13 @@ const normalizeScoreInputs = (value: unknown): ScoreInputs | undefined => {
 
   return {
     impact: {
-      consequenceScale: normalizeScoreComponent(impact.consequenceScale ?? impact.consequence_scale),
-      downstreamEffects: normalizeScoreComponent(impact.downstreamEffects ?? impact.downstream_effects),
-      novelty: normalizeScoreComponent(impact.novelty),
-      urgency: normalizeScoreComponent(impact.urgency),
-      credibility: normalizeScoreComponent(impact.credibility),
+      scale: normalizeScoreComponent(impact.scale, true),
+      severity: normalizeScoreComponent(impact.severity, true),
+      ripple: normalizeScoreComponent(impact.ripple, true),
+      stayingPower: normalizeScoreComponent(impact.stayingPower ?? impact.staying_power, true),
+      surprise: normalizeScoreComponent(impact.surprise, true),
+      confidence: normalizeScoreComponent(impact.confidence, true),
+      urgency: normalizeScoreComponent(impact.urgency, true),
     },
     relevance: {
       themeAlignments: themeAlignments.map((alignment) => {
@@ -150,23 +165,15 @@ const calculateScore = (score: StoryScore, scoreInputs?: ScoreInputs): StoryScor
     };
   }
 
-  const impactScores = [
-    scoreInputs.impact.consequenceScale.score,
-    scoreInputs.impact.downstreamEffects.score,
-    scoreInputs.impact.novelty.score,
-    scoreInputs.impact.urgency.score,
-    scoreInputs.impact.credibility.score,
-  ];
   const relevanceScores = [
     ...scoreInputs.relevance.themeAlignments.map((alignment) => alignment.score),
     scoreInputs.relevance.userSummaryAlignment.score,
   ];
-
   return {
-    impact: averageScore(impactScores),
-    relevance: averageScore(relevanceScores),
-    novelty: scoreInputs.impact.novelty.score,
-    confidence: scoreInputs.impact.credibility.score,
+    impact: numberOrZero(score.impact),
+    relevance: relevanceScores.length > 0 ? averageScore(relevanceScores) : numberOrZero(score.relevance),
+    novelty: scoreInputs.impact.surprise.score,
+    confidence: scoreInputs.impact.confidence.score,
   };
 };
 
@@ -439,38 +446,11 @@ const toHeadlineSyncResult = (payload: {
   failures: payload.failures,
 });
 
-const runSyncJob = async <Result>(
-  endpoint: string,
-  userId: string,
+const pollSyncJob = async <Result>(
+  jobId: string,
   signal: AbortSignal | undefined,
   onProgress: ((event: SyncProgressEvent) => void) | undefined,
-  sourceId?: string,
-  briefingCategory?: string,
-  briefingFocus: BriefingFocus = 'balanced',
-  briefingOnly = false,
 ): Promise<Result> => {
-  const syncUserId = userId.trim();
-  const response = await fetch(`${backendApiUrl}${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal,
-    body: JSON.stringify({
-      user_id: syncUserId,
-      source_id: sourceId,
-      briefing_category: briefingCategory?.trim() || null,
-      briefing_focus: briefingFocus,
-      briefing_only: briefingOnly,
-      limit_per_source: 10,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => null);
-    throw new Error(formatApiError(errorBody?.detail, 'Unable to start sync.'));
-  }
-
-  const { jobId } = (await response.json()) as { jobId: string };
-
   const abortHandler = () => {
     fetch(`${backendApiUrl}/sync/jobs/${jobId}/cancel`, { method: 'POST' }).catch(() => undefined);
   };
@@ -509,6 +489,41 @@ const runSyncJob = async <Result>(
   } finally {
     signal?.removeEventListener('abort', abortHandler);
   }
+};
+
+const runSyncJob = async <Result>(
+  endpoint: string,
+  userId: string,
+  signal: AbortSignal | undefined,
+  onProgress: ((event: SyncProgressEvent) => void) | undefined,
+  sourceId?: string,
+  briefingCategory?: string,
+  briefingFocus: BriefingFocus = 'balanced',
+  briefingOnly = false,
+): Promise<Result> => {
+  const syncUserId = userId.trim();
+  const response = await fetch(`${backendApiUrl}${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      user_id: syncUserId,
+      source_id: sourceId,
+      briefing_category: briefingCategory?.trim() || null,
+      briefing_focus: briefingFocus,
+      briefing_only: briefingOnly,
+      limit_per_source: 10,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null);
+    throw new Error(formatApiError(errorBody?.detail, 'Unable to start sync.'));
+  }
+
+  const { jobId } = (await response.json()) as { jobId: string };
+
+  return await pollSyncJob<Result>(jobId, signal, onProgress);
 };
 
 const formatApiError = (detail: unknown, fallback: string) => {
@@ -1163,5 +1178,36 @@ export const newsApi = {
       briefing: null,
       failures: [],
     };
+  },
+
+  async getActiveSyncJob({ userId }: { userId: string }): Promise<SyncProgressEvent | null> {
+    if (!isSupabaseConfigured) {
+      return null;
+    }
+
+    const response = await fetch(`${backendApiUrl}/sync/jobs/active?user_id=${encodeURIComponent(userId)}`);
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => null);
+      throw new Error(formatApiError(errorBody?.detail, 'Unable to get active sync job.'));
+    }
+
+    return (await response.json()) as SyncProgressEvent;
+  },
+
+  async resumeSyncJob(
+    jobId: string,
+    signal?: AbortSignal,
+    onProgress?: (event: SyncProgressEvent) => void,
+  ): Promise<unknown> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Backend is not configured.');
+    }
+
+    return pollSyncJob<unknown>(jobId, signal, onProgress);
   },
 };

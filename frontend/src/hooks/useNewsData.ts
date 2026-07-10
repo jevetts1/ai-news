@@ -5,6 +5,7 @@ import type {
   BriefingFocus,
   DailyBriefing,
   FeedSyncResult,
+  HeadlineSyncResult,
   LlmProviderConfig,
   LlmProviderInput,
   LlmProviderUpdateInput,
@@ -41,6 +42,9 @@ export const useNewsData = (userId: string | null, enabled = true) => {
   const [lastSyncMode, setLastSyncMode] = useState<'articles' | 'headlines' | null>(null);
   const feedSyncAbortController = useRef<AbortController | null>(null);
   const headlineSyncAbortController = useRef<AbortController | null>(null);
+  const isSyncingRef = useRef(false);
+  const isSyncingHeadlinesRef = useRef(false);
+  const resumeInitiatedRef = useRef(false);
 
   const isAbortError = (caughtError: unknown) =>
     caughtError instanceof DOMException && caughtError.name === 'AbortError';
@@ -117,6 +121,98 @@ export const useNewsData = (userId: string | null, enabled = true) => {
 
     return () => {
       isMounted = false;
+    };
+  }, [enabled, userId]);
+
+  // Keep refs in sync with state so we can read them in the resume effect
+  // without adding state variables as dependencies.
+  useEffect(() => {
+    isSyncingRef.current = isSyncing;
+  }, [isSyncing]);
+
+  useEffect(() => {
+    isSyncingHeadlinesRef.current = isSyncingHeadlines;
+  }, [isSyncingHeadlines]);
+
+  // On mount, check for an active sync job and resume polling it so the
+  // progress bar survives page refreshes and tab closes/reopens.
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    if (isSyncingRef.current || isSyncingHeadlinesRef.current) return;
+    if (resumeInitiatedRef.current) return;
+
+    let cancelled = false;
+    let abortController: AbortController | null = null;
+    let mode: 'articles' | 'headlines' | null = null;
+
+    const resume = async () => {
+      try {
+        const event = await newsApi.getActiveSyncJob({ userId });
+        if (!event || cancelled) return;
+
+        resumeInitiatedRef.current = true;
+        mode = event.mode;
+        abortController = new AbortController();
+
+        setSyncProgress(event);
+
+        if (mode === 'articles') {
+          setIsSyncing(true);
+          feedSyncAbortController.current = abortController;
+        } else {
+          setIsSyncingHeadlines(true);
+          headlineSyncAbortController.current = abortController;
+        }
+
+        if (cancelled) return;
+
+        const result = await newsApi.resumeSyncJob(
+          event.jobId,
+          abortController.signal,
+          setSyncProgress,
+        );
+
+        if (cancelled) return;
+
+        if (mode === 'articles') {
+          setLastSyncResult(result as FeedSyncResult);
+          setLastSyncMode('articles');
+        } else {
+          const headlineResult = result as HeadlineSyncResult;
+          setLastSyncResult({ ...headlineResult.feedSync, failures: headlineResult.failures });
+          setLastSyncMode('headlines');
+        }
+
+        await refreshNewsData();
+      } catch (caughtError) {
+        if (cancelled) return;
+        if (isAbortError(caughtError)) return;
+
+        const message = caughtError instanceof Error ? caughtError.message : 'Unable to resume sync.';
+        setSyncError(message);
+      } finally {
+        if (cancelled) return;
+
+        if (mode === 'articles') {
+          if (feedSyncAbortController.current === abortController) {
+            feedSyncAbortController.current = null;
+          }
+          setIsSyncing(false);
+          setSyncingSourceId(null);
+        } else if (mode === 'headlines') {
+          if (headlineSyncAbortController.current === abortController) {
+            headlineSyncAbortController.current = null;
+          }
+          setIsSyncingHeadlines(false);
+        }
+      }
+    };
+
+    resume();
+
+    return () => {
+      cancelled = true;
+      abortController?.abort();
     };
   }, [enabled, userId]);
 

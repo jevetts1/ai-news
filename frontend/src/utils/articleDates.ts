@@ -13,3 +13,10 @@ export const byNewest = (first: Article, second: Article) =>
 
 export const byImpact = (first: Article, second: Article) =>
   second.score.impact - first.score.impact;
+
+export const HEADLINE_RECENCY_DAYS = 3;
+
+export const isArticleWithinDays = (publishedAt: string, days: number, now = new Date()) => {
+  const publishedDate = new Date(publishedAt);
+  return !Number.isNaN(publishedDate.getTime()) && now.getTime() - publishedDate.getTime() <= days * 24 * 60 * 60 * 1000;
+};

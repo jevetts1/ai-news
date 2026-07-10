@@ -146,21 +146,53 @@ class ArticleParser:
         )
 
     def _final_scores(self, score_inputs: ScoreInputs) -> ScoreBreakdown:
-        impact_scores = [
-            score_inputs.impact.consequence_scale.score,
-            score_inputs.impact.downstream_effects.score,
-            score_inputs.impact.novelty.score,
-            score_inputs.impact.urgency.score,
-            score_inputs.impact.credibility.score,
-        ]
+        impact = score_inputs.impact
+        mapped = {
+            "scale": self._map_rubric_to_display(impact.scale.score),
+            "severity": self._map_rubric_to_display(impact.severity.score),
+            "ripple": self._map_rubric_to_display(impact.ripple.score),
+            "staying_power": self._map_rubric_to_display(impact.staying_power.score),
+            "surprise": self._map_rubric_to_display(impact.surprise.score),
+            "confidence": self._map_rubric_to_display(impact.confidence.score),
+            "urgency": self._map_rubric_to_display(impact.urgency.score),
+        }
+
+        weighted_sum = (
+            mapped["scale"] * 0.25
+            + mapped["severity"] * 0.25
+            + mapped["ripple"] * 0.15
+            + mapped["staying_power"] * 0.15
+            + mapped["surprise"] * 0.10
+            + mapped["confidence"] * 0.05
+            + mapped["urgency"] * 0.05
+        )
+
         relevance_scores = [
             alignment.score for alignment in score_inputs.relevance.theme_alignments
         ] + [score_inputs.relevance.user_summary_alignment.score]
 
         return ScoreBreakdown(
-            impact=self._average_score(impact_scores),
+            impact=round(weighted_sum),
             relevance=self._average_score(relevance_scores),
         )
+
+    def _map_rubric_to_display(self, raw_score: float) -> float:
+        """Piecewise linear mapping from 0-5 rubric score to 0-100 display score.
+
+        Anchor points: 0→0, 1→10, 2→30, 3→50, 4→75, 5→100
+        """
+        clamped = max(0.0, min(5.0, raw_score))
+
+        if clamped <= 1:
+            return clamped * 10
+        elif clamped <= 2:
+            return 10 + (clamped - 1) * 20
+        elif clamped <= 3:
+            return 30 + (clamped - 2) * 20
+        elif clamped <= 4:
+            return 50 + (clamped - 3) * 25
+        else:
+            return 75 + (clamped - 4) * 25
 
     def _score_reasoning(self, score_inputs: ScoreInputs) -> ScoreReasoning:
         impact = score_inputs.impact
@@ -171,10 +203,13 @@ class ArticleParser:
         ) or "no user themes provided"
         return ScoreReasoning(
             impact=(
-                f"Aggregate of consequence scale {impact.consequence_scale.score}, "
-                f"downstream effects {impact.downstream_effects.score}, "
-                f"novelty {impact.novelty.score}, urgency {impact.urgency.score}, "
-                f"and credibility {impact.credibility.score}."
+                f"Aggregate of scale {impact.scale.score}, "
+                f"severity {impact.severity.score}, "
+                f"ripple {impact.ripple.score}, "
+                f"staying power {impact.staying_power.score}, "
+                f"surprise {impact.surprise.score}, "
+                f"confidence {impact.confidence.score}, "
+                f"and urgency {impact.urgency.score}."
             ),
             relevance=(
                 f"Aggregate of theme alignments ({theme_summary}) and user summary "
@@ -182,7 +217,7 @@ class ArticleParser:
             ),
         )
 
-    def _average_score(self, scores: list[int]) -> int:
+    def _average_score(self, scores: list[float]) -> int:
         if not scores:
             return 0
         return round(sum(scores) / len(scores))

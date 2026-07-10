@@ -22,7 +22,7 @@ class ScoreBreakdown(BaseModel):
 class ScoreComponent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    score: int = Field(ge=0, le=100)
+    score: float = Field(ge=0)
     reasoning: str = Field(min_length=20)
 
 
@@ -33,11 +33,13 @@ class ThemeAlignmentScore(ScoreComponent):
 class ImpactScoreInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    consequence_scale: ScoreComponent
-    downstream_effects: ScoreComponent
-    novelty: ScoreComponent
+    scale: ScoreComponent
+    severity: ScoreComponent
+    ripple: ScoreComponent
+    staying_power: ScoreComponent
+    surprise: ScoreComponent
+    confidence: ScoreComponent
     urgency: ScoreComponent
-    credibility: ScoreComponent
 
 
 class RelevanceScoreInputs(BaseModel):

@@ -538,6 +538,23 @@ class NewsRepository:
             raise SyncJobRepositoryError(self._sync_job_error_message(error)) from error
         return bool(result.data)
 
+    async def get_active_sync_job_for_user(self, user_id: str) -> SyncJobRecord | None:
+        try:
+            result = (
+                self._supabase.service_client.table("sync_jobs")
+                .select("*")
+                .eq("user_id", user_id)
+                .in_("status", ["queued", "running", "canceling"])
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+        except APIError as error:
+            raise SyncJobRepositoryError(self._sync_job_error_message(error)) from error
+        if not result.data:
+            return None
+        return sync_job_from_row(result.data[0])
+
     async def list_schedulable_sync_preferences(
         self,
         now: datetime,

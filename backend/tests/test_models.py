@@ -82,9 +82,9 @@ async def _run_component_average_test() -> None:
 
     parsed = await parser.parse(article, FakeLlmClient(_aggregate_response()), preferences)  # type: ignore[arg-type]
 
-    assert parsed.scores.impact == 60
+    assert parsed.scores.impact == 56
     assert parsed.scores.relevance == 58
-    assert parsed.raw["scores"] == {"impact": 60, "relevance": 58}
+    assert parsed.raw["scores"] == {"impact": 56, "relevance": 58}
     assert parsed.score_inputs is not None
     assert [
         alignment.theme for alignment in parsed.score_inputs.relevance.theme_alignments
@@ -134,11 +134,13 @@ def _aggregate_response() -> dict[str, object]:
         "tags": ["ai", "chips"],
         "score_inputs": {
             "impact": {
-                "consequence_scale": _component(80),
-                "downstream_effects": _component(60),
-                "novelty": _component(40),
-                "urgency": _component(20),
-                "credibility": _component(100),
+                "scale": _component(4),
+                "severity": _component(4),
+                "ripple": _component(3),
+                "staying_power": _component(2),
+                "surprise": _component(1),
+                "confidence": _component(5),
+                "urgency": _component(1),
             },
             "relevance": {
                 "theme_alignments": [
@@ -151,3 +153,85 @@ def _aggregate_response() -> dict[str, object]:
         "why_it_matters": "This matters because it affects AI infrastructure investment.",
         "what_to_watch": "Watch whether the reported chip gains survive broader testing.",
     }
+
+
+def test_rubric_mapping_anchor_points() -> None:
+    """Verify piecewise linear mapping at each anchor point."""
+    parser = ArticleParser()
+
+    assert parser._map_rubric_to_display(0) == 0
+    assert parser._map_rubric_to_display(1) == 10
+    assert parser._map_rubric_to_display(2) == 30
+    assert parser._map_rubric_to_display(3) == 50
+    assert parser._map_rubric_to_display(4) == 75
+    assert parser._map_rubric_to_display(5) == 100
+
+
+def test_rubric_mapping_interpolation() -> None:
+    """Verify piecewise linear mapping between anchor points."""
+    parser = ArticleParser()
+
+    assert parser._map_rubric_to_display(0.5) == 5
+    assert parser._map_rubric_to_display(1.5) == 20
+    assert parser._map_rubric_to_display(2.7) == 44  # 30 + 0.7 * 20 = 44
+    assert parser._map_rubric_to_display(3.5) == 62.5  # 50 + 0.5 * 25 = 62.5
+    assert parser._map_rubric_to_display(4.2) == 80  # 75 + 0.2 * 25 = 80
+
+
+def test_rubric_mapping_clamping() -> None:
+    """Scores outside [0, 5] are clamped before mapping."""
+    parser = ArticleParser()
+
+    assert parser._map_rubric_to_display(-1) == 0
+    assert parser._map_rubric_to_display(-0.5) == 0
+    assert parser._map_rubric_to_display(5.5) == 100
+    assert parser._map_rubric_to_display(10) == 100
+
+
+def test_weighted_average_all_same() -> None:
+    """When all rubric scores are equal, the weighted average matches the mapping."""
+    parser = ArticleParser()
+
+    # All components at rubric 3 → mapped to 50 → weighted average = 50
+    mapped = parser._map_rubric_to_display(3)
+    assert mapped == 50
+
+    weighted_sum = (
+        mapped * 0.25
+        + mapped * 0.25
+        + mapped * 0.15
+        + mapped * 0.15
+        + mapped * 0.10
+        + mapped * 0.05
+        + mapped * 0.05
+    )
+    assert round(weighted_sum) == 50
+
+
+def test_weighted_average_respects_weights() -> None:
+    """Higher-weight components have more influence on the final score."""
+    parser = ArticleParser()
+
+    # scale and severity high, everything else low
+    high = parser._map_rubric_to_display(5)  # 100
+    low = parser._map_rubric_to_display(1)  # 10
+
+    weighted_sum = (
+        high * 0.25  # scale
+        + high * 0.25  # severity
+        + low * 0.15  # ripple
+        + low * 0.15  # staying_power
+        + low * 0.10  # surprise
+        + low * 0.05  # confidence
+        + low * 0.05  # urgency
+    )
+    # 100*0.25 + 100*0.25 + 10*0.50 = 25 + 25 + 5 = 55
+    assert round(weighted_sum) == 55
+
+
+def test_rubric_mapping_example_from_spec() -> None:
+    """Verify the example from the specification: 2.7 → 44."""
+    parser = ArticleParser()
+
+    # 2.7: between (2,30) and (3,50): 30 + 0.7 * (50-30) = 44
+    assert parser._map_rubric_to_display(2.7) == 44

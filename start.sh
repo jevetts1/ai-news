@@ -20,13 +20,6 @@ if [ ! -d "$BACKEND_DIR/.venv" ]; then
 fi
 
 source "$BACKEND_DIR/.venv/bin/activate"
-pip install -e "$BACKEND_DIR[dev]" -q
-crawl4ai-setup 2>/dev/null || true
-
-if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
-    echo "[setup] Installing frontend dependencies..."
-    npm --prefix "$FRONTEND_DIR" install --silent
-fi
 
 if [ ! -f "$BACKEND_DIR/.env" ]; then
     echo "ERROR: backend/.env missing — copy backend/.env.example and fill in the values." >&2

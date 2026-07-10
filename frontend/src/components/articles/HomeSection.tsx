@@ -1,6 +1,7 @@
 import { ExternalLink, Gauge, Newspaper, RadioTower, Sparkles, TrendingUp } from 'lucide-react';
 import type { Article, RssSource } from '../../types/news';
 import { formatCompactNumber, formatRelativeTime, formatSyncTime } from '../../utils/formatters';
+import { HEADLINE_RECENCY_DAYS, isArticleWithinDays } from '../../utils/articleDates';
 import { EmptyState } from '../ui/EmptyState';
 
 interface HomeSectionProps {
@@ -84,7 +85,7 @@ export const HomeSection = ({
   sources,
   latestSourceSyncAt,
 }: HomeSectionProps) => {
-  const latestArticles = [...articles].sort(byPublishedDate).slice(0, 8);
+  const latestArticles = articles.filter((a) => isArticleWithinDays(a.publishedAt, HEADLINE_RECENCY_DAYS)).sort(byPublishedDate).slice(0, 8);
   const leadStory = headlineArticles[0] ?? latestArticles[0];
 
   if (!leadStory) {
@@ -100,11 +101,11 @@ export const HomeSection = ({
   const topHeadlines = withoutStories(headlineArticles, usedStoryIds).slice(0, 4);
   topHeadlines.forEach((article) => usedStoryIds.add(article.id));
 
-  const impactStories = withoutStories([...articles].sort((first, second) => second.score.impact - first.score.impact), usedStoryIds).slice(0, 3);
+  const impactStories = withoutStories(articles.filter((a) => isArticleWithinDays(a.publishedAt, HEADLINE_RECENCY_DAYS)).sort((first, second) => second.score.impact - first.score.impact), usedStoryIds).slice(0, 3);
   impactStories.forEach((article) => usedStoryIds.add(article.id));
 
-  const relevanceStories = withoutStories([...articles].sort(byRelevance), usedStoryIds).slice(0, 4);
-  const themeSignals = buildThemeSignals(articles);
+  const relevanceStories = withoutStories(articles.filter((a) => isArticleWithinDays(a.publishedAt, HEADLINE_RECENCY_DAYS)).sort(byRelevance), usedStoryIds).slice(0, 4);
+  const themeSignals = buildThemeSignals(articles.filter((a) => isArticleWithinDays(a.publishedAt, HEADLINE_RECENCY_DAYS)));
   const unreadTodayCount = todaysArticles.filter((article) => !article.isRead).length;
 
   return (

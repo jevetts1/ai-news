@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, Sparkles, X, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
 import { HomeSection } from './components/articles/HomeSection';
@@ -21,7 +21,7 @@ import { defaultNewsThemes } from './data/defaultInterests';
 import { newsApi } from './services/newsApi';
 import { isSupabaseConfigured } from './services/supabaseClient';
 import type { AutoSyncMode, BriefingFocus, DailyBriefing, ProfileSyncSettings } from './types/news';
-import { byImpact, byNewest, isArticleFromToday } from './utils/articleDates';
+import { byImpact, byNewest, HEADLINE_RECENCY_DAYS, isArticleFromToday, isArticleWithinDays } from './utils/articleDates';
 import { formatCompactNumber, formatSyncTime } from './utils/formatters';
 
 type View = 'home' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
@@ -72,11 +72,6 @@ const sortBriefArticles = (focus: BriefingFocus) => (first: { score: { impact: n
   }
 
   return (second.score.impact + second.score.relevance) - (first.score.impact + first.score.relevance);
-};
-
-const isArticleFromLastWeek = (publishedAt: string, now = new Date()) => {
-  const publishedDate = new Date(publishedAt);
-  return !Number.isNaN(publishedDate.getTime()) && now.getTime() - publishedDate.getTime() <= 7 * 24 * 60 * 60 * 1000;
 };
 
 const defaultSyncSettings: ProfileSyncSettings = {
@@ -212,7 +207,7 @@ export const App = () => {
     return [...todaysArticles].sort(sortBriefArticles(briefingFocus)).slice(0, 8);
   }, [briefingFocus, todaysArticles]);
   const headlineArticles = useMemo(
-    () => articlesWithSourceCategories.filter((article) => isArticleFromLastWeek(article.publishedAt)).sort(byImpact).slice(0, 10),
+    () => articlesWithSourceCategories.filter((article) => isArticleWithinDays(article.publishedAt, HEADLINE_RECENCY_DAYS)).sort(byImpact).slice(0, 10),
     [articlesWithSourceCategories],
   );
   const todaysUnreadCount = useMemo(
@@ -588,16 +583,16 @@ export const App = () => {
         onClick={() => void handleBriefingSync(false)}
       >
         {isSyncingHeadlines ? <XCircle size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}
-        {isSyncingHeadlines ? 'Cancel' : 'Sync'}
+        {isSyncingHeadlines ? 'Cancel' : 'Sync all'}
       </button>
       <button
         type="button"
-        className="sync-action__button"
+        className="sync-action__button sync-action__button--secondary"
         disabled={isSyncingHeadlines}
         onClick={() => void handleBriefingSync(true)}
       >
-        <RefreshCw size={17} aria-hidden="true" />
-        Generate
+        <Sparkles size={17} aria-hidden="true" />
+        Generate brief
       </button>
     </div>
   );

@@ -16,11 +16,13 @@ const impactBreakdown = (article: Article): ScoreMeterBreakdownItem[] => {
   }
 
   return [
-    { label: 'Consequence scale', ...inputs.consequenceScale },
-    { label: 'Downstream effects', ...inputs.downstreamEffects },
-    { label: 'Novelty', ...inputs.novelty },
+    { label: 'Scale', ...inputs.scale },
+    { label: 'Severity', ...inputs.severity },
+    { label: 'Ripple', ...inputs.ripple },
+    { label: 'Staying power', ...inputs.stayingPower },
+    { label: 'Surprise', ...inputs.surprise },
+    { label: 'Confidence', ...inputs.confidence },
     { label: 'Urgency', ...inputs.urgency },
-    { label: 'Credibility', ...inputs.credibility },
   ];
 };
 

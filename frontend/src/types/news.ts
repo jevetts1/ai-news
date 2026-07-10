@@ -18,11 +18,13 @@ export interface ThemeAlignmentScore extends ScoreComponent {
 }
 
 export interface ImpactScoreInputs {
-  consequenceScale: ScoreComponent;
-  downstreamEffects: ScoreComponent;
-  novelty: ScoreComponent;
+  scale: ScoreComponent;
+  severity: ScoreComponent;
+  ripple: ScoreComponent;
+  stayingPower: ScoreComponent;
+  surprise: ScoreComponent;
+  confidence: ScoreComponent;
   urgency: ScoreComponent;
-  credibility: ScoreComponent;
 }
 
 export interface RelevanceScoreInputs {

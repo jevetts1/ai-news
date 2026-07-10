@@ -390,6 +390,27 @@ async def start_headline_sync_job(
     return {"jobId": job.id}
 
 
+@router.get("/sync/jobs/active", tags=["sync"])
+async def get_active_sync_job(
+    user_id: str,
+    repository: Annotated[NewsRepository, Depends(get_news_repository)],
+):
+    try:
+        job = await repository.get_active_sync_job_for_user(user_id)
+    except SyncJobRepositoryError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active sync job found.",
+        )
+
+    return sync_job_event(job)
+
+
 @router.get("/sync/jobs/{job_id}", tags=["sync"])
 async def get_sync_job(
     job_id: str,
