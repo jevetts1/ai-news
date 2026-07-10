@@ -30,6 +30,11 @@ class SyncJobRunner:
         self._settings = settings
         self._repository = repository
 
+    @staticmethod
+    def _compute_feed_work_total(source_count: int, limit_per_source: int) -> int:
+        units = limit_per_source * 2  # crawl + parse phases per article
+        return max(source_count * units, source_count, 1)
+
     async def run(self, job: SyncJobRecord) -> None:
         request = FeedSyncRequest.model_validate(job.request)
         logger.info("Starting sync job %s mode=%s user_id=%s", job.id, job.mode, job.user_id)
@@ -64,10 +69,8 @@ class SyncJobRunner:
                 )
 
             result: FeedSyncResult | HeadlineSyncResult = sync_result
-            feed_work_total = max(
-                sync_result.source_count * request.limit_per_source,
-                sync_result.source_count,
-                1,
+            feed_work_total = self._compute_feed_work_total(
+                sync_result.source_count, request.limit_per_source
             )
             if job.mode == "headlines" and request.briefing_only:
                 feed_work_total = 0
@@ -154,7 +157,9 @@ class SyncJobRunner:
         results_by_source: list[IngestResult | None] = [None] * len(sources)
         failures: list[str] = []
         feed_units = request.limit_per_source * 2
-        feed_work_total = max(len(sources) * feed_units, len(sources), 1)
+        feed_work_total = self._compute_feed_work_total(
+            len(sources), request.limit_per_source
+        )
         total_work = feed_work_total + final_units
         completed_feed_work = 0
         progress_lock = asyncio.Lock()

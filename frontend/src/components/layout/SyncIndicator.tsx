@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ChevronUp,
   ChevronDown,
+  XCircle,
 } from 'lucide-react';
 import type { SyncProgressEvent, FeedSyncResult } from '../../types/news';
 import { formatSyncTime } from '../../utils/formatters';
@@ -33,9 +34,10 @@ type SyncState = 'idle' | 'active' | 'complete';
 
 function deriveState(
   isSyncing: boolean,
+  isSyncingHeadlines: boolean,
   lastSyncResult: FeedSyncResult | null,
 ): SyncState {
-  if (isSyncing) return 'active';
+  if (isSyncing || isSyncingHeadlines) return 'active';
   if (lastSyncResult) return 'complete';
   return 'idle';
 }
@@ -90,7 +92,7 @@ export const SyncIndicator = ({
   onDismiss,
 }: SyncIndicatorProps) => {
   const [expanded, setExpanded] = useState(false);
-  const state = deriveState(isSyncing, lastSyncResult);
+  const state = deriveState(isSyncing, isSyncingHeadlines, lastSyncResult);
   const percent = computePercent(syncProgress);
 
   const isExpandable = state !== 'idle';
@@ -123,14 +125,18 @@ export const SyncIndicator = ({
             </span>
             <button
               type="button"
-              className="sync-indicator__btn"
+              className="sync-indicator__btn sync-indicator__btn--icon"
+              aria-label="Sync"
               onClick={(e) => {
                 e.stopPropagation();
                 onSync();
               }}
             >
-              <RefreshCw size={15} aria-hidden="true" />
-              Sync
+              <RefreshCw
+                size={16}
+                aria-hidden="true"
+                className={isSyncing || isSyncingHeadlines ? 'is-spinning' : undefined}
+              />
             </button>
           </>
         );
@@ -190,11 +196,13 @@ export const SyncIndicator = ({
               <button
                 type="button"
                 className="sync-indicator__btn sync-indicator__btn--cancel"
+                aria-label="Cancel sync"
                 onClick={(e) => {
                   e.stopPropagation();
                   onCancel();
                 }}
               >
+                <XCircle size={16} aria-hidden="true" />
                 Cancel
               </button>
             </div>

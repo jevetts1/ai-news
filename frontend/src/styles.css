@@ -3682,7 +3682,22 @@ a {
 }
 
 .sync-indicator__btn--cancel {
-  background: var(--red);
+  background: transparent;
+  color: var(--red);
+  border: 1.5px solid var(--red);
+}
+
+.sync-indicator__btn--cancel:hover {
+  background: rgba(217, 45, 32, 0.08);
+}
+
+.sync-indicator__btn--icon {
+  width: 36px;
+  height: 36px;
+  min-height: unset;
+  padding: 0;
+  border-radius: 50%;
+  gap: 0;
 }
 
 .sync-indicator__btn--dismiss {
@@ -3787,12 +3802,14 @@ a {
 }
 
 .sidebar__sync .sync-indicator__btn--cancel {
-  background: #e0604f;
-  color: #ffffff;
+  background: transparent;
+  color: #e0604f;
+  border-color: rgba(224, 96, 79, 0.5);
 }
 
 .sidebar__sync .sync-indicator__btn--cancel:hover {
-  background: #c24a3c;
+  background: rgba(224, 96, 79, 0.12);
+  border-color: #e0604f;
 }
 
 .sidebar__sync .sync-indicator__btn--dismiss {
@@ -3804,6 +3821,12 @@ a {
 .sidebar__sync .sync-indicator__btn--dismiss:hover {
   border-color: rgba(255, 255, 255, 0.35);
   color: #dbe6dc;
+}
+
+@media (max-width: 980px) {
+  .sidebar__sync--hidden-mobile {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ */

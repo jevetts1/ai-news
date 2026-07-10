@@ -115,6 +115,8 @@ export const AppShell = ({
     }, 300);
   };
 
+  const showMobilePill = isSyncing || isSyncingHeadlines || lastSyncResult || mobilePillExiting;
+
   return (
     <div className="app-shell">
       <div className="mobile-top-bar">
@@ -148,7 +150,7 @@ export const AppShell = ({
         }}
       />
 
-      {(isSyncing || lastSyncResult || mobilePillExiting) && (
+      {(showMobilePill) && (
         <div
           className={`mobile-sync-pill${mobilePillExiting ? ' mobile-sync-pill--exiting' : ''}`}
           data-testid="mobile-sync-pill"
@@ -176,7 +178,7 @@ export const AppShell = ({
             </div>
           </div>
 
-          <div className="sidebar__sync">
+          <div className={`sidebar__sync${showMobilePill ? ' sidebar__sync--hidden-mobile' : ''}`}>
             <SyncIndicator {...syncIndicatorProps} />
           </div>
 

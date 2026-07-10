@@ -78,9 +78,9 @@ describe('SyncIndicator', () => {
     expect(screen.getByText('Last sync')).toBeInTheDocument();
     // formatSyncTime uses Intl.DateTimeFormat — match a date-time pattern
     expect(screen.getByText(/Jun 15, \d{1,2}:\d{2} [AP]M/)).toBeInTheDocument();
-    expect(screen.getByText('Sync')).toBeInTheDocument();
+    expect(screen.getByLabelText('Sync')).toBeInTheDocument();
 
-    await user.click(screen.getByText('Sync'));
+    await user.click(screen.getByLabelText('Sync'));
     expect(onSync).toHaveBeenCalledTimes(1);
   });
 
@@ -300,7 +300,7 @@ describe('SyncIndicator', () => {
     );
 
     expect(screen.getByText('Last sync')).toBeInTheDocument();
-    expect(screen.getByText('Sync')).toBeInTheDocument();
+    expect(screen.getByLabelText('Sync')).toBeInTheDocument();
   });
 
   // 12. Percentage calculation
