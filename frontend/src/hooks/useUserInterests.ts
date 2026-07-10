@@ -20,12 +20,21 @@ export const useUserInterests = (userId: string | null, enabled: boolean) => {
     }
 
     setIsLoading(true);
+    setError(null);
     preferencesApi.getInterestProfile(userId).then((nextProfile) => {
       if (!isMounted) {
         return;
       }
 
       setProfile(nextProfile);
+      setIsLoading(false);
+    }).catch((caughtError) => {
+      if (!isMounted) {
+        return;
+      }
+
+      const message = caughtError instanceof Error ? caughtError.message : 'Unable to load interests.';
+      setError(message);
       setIsLoading(false);
     });
 
