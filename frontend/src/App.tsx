@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronDown, RefreshCw, Sparkles, X, XCircle } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Sparkles, XCircle } from 'lucide-react';
 import { HeadlinesBriefing } from './components/articles/HeadlinesBriefing';
 import { ArticleList } from './components/articles/ArticleList';
 import { HomeSection } from './components/articles/HomeSection';
@@ -22,7 +22,7 @@ import { newsApi } from './services/newsApi';
 import { isSupabaseConfigured } from './services/supabaseClient';
 import type { AutoSyncMode, BriefingFocus, DailyBriefing, ProfileSyncSettings } from './types/news';
 import { byImpact, byNewest, HEADLINE_RECENCY_DAYS, isArticleFromToday, isArticleWithinDays } from './utils/articleDates';
-import { formatCompactNumber, formatSyncTime } from './utils/formatters';
+import { formatSyncTime } from './utils/formatters';
 
 type View = 'home' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
 
@@ -134,7 +134,7 @@ export const App = () => {
   const [activeView, setActiveView] = useState<View>(() => readPersistedViewState().view);
   const [briefingFocus, setBriefingFocus] = useState<BriefingFocus>('impact');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(() => readPersistedViewState().sourceId);
-  const [isSyncSummaryDismissed, setIsSyncSummaryDismissed] = useState(false);
+  const [isSyncResultDismissed, setIsSyncResultDismissed] = useState(false);
   const [hasUnsavedCustomization, setHasUnsavedCustomization] = useState(false);
   const [syncSettings, setSyncSettings] = useState<ProfileSyncSettings>(defaultSyncSettings);
   const [syncSettingsSaveStatus, setSyncSettingsSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -165,7 +165,6 @@ export const App = () => {
     syncError,
     syncProgress,
     lastSyncResult,
-    lastSyncMode,
     addSource,
     toggleSource,
     updateSourceCategory,
@@ -250,6 +249,13 @@ export const App = () => {
     },
     [sources],
   );
+  const syncingSourceName = useMemo(
+    () => {
+      if (!syncingSourceId) return null;
+      return sources.find((source) => source.id === syncingSourceId)?.name ?? null;
+    },
+    [syncingSourceId, sources],
+  );
   const themeOptions = useMemo(
     () => [
       ...new Set([
@@ -287,17 +293,9 @@ export const App = () => {
       window.history.pushState(appHistoryState('sources', sourceId), '', window.location.href);
     }
   };
-  const syncSummary = syncError
-    ? syncError
-    : lastSyncResult
-      ? lastSyncMode === 'headlines' && lastSyncResult.sourceCount === 0
-        ? `Built briefing from existing articles${lastSyncResult.failures.length > 0 ? `, ${lastSyncResult.failures.length} failed` : ''}.`
-        : `${lastSyncMode === 'headlines' ? 'Built briefing after syncing' : 'Synced'} ${formatCompactNumber(lastSyncResult.sourceCount)} feeds. Parsed ${formatCompactNumber(lastSyncResult.parsed)} new articles${lastSyncResult.failures.length > 0 ? `, ${formatCompactNumber(lastSyncResult.failures.length)} failed` : ''}.`
-      : null;
-
   useEffect(() => {
-    setIsSyncSummaryDismissed(false);
-  }, [lastSyncResult, syncError]);
+    setIsSyncResultDismissed(false);
+  }, [lastSyncResult]);
 
   useEffect(() => {
     if (!user) {
@@ -385,6 +383,22 @@ export const App = () => {
     }
 
     void syncFeeds();
+  };
+
+  const handleUnifiedSync = () => {
+    void syncHeadlines(undefined, briefingFocus);
+  };
+
+  const handleCancel = () => {
+    if (isSyncingHeadlines) {
+      cancelHeadlineSync();
+    } else {
+      cancelFeedSync();
+    }
+  };
+
+  const handleDismiss = () => {
+    setIsSyncResultDismissed(true);
   };
 
   const handleSyncSettingsChange = (nextSettings: ProfileSyncSettings) => {
@@ -487,66 +501,7 @@ export const App = () => {
     reloadDailyBriefing(briefingFocus);
   }, [briefingFocus]);
 
-  const syncFailures = lastSyncResult?.failures ?? [];
-  const syncStatus = syncSummary && !isSyncSummaryDismissed ? (
-    <div className="sync-status" data-state={syncError ? 'error' : 'ok'}>
-      <div className="sync-status__content">
-        <span>{syncSummary}</span>
-        {syncFailures.length > 0 ? (
-          <details className="sync-status__failures">
-            <summary>
-              <ChevronDown size={14} aria-hidden="true" className="sync-status__failures-chevron" />
-              {syncFailures.length} error{syncFailures.length !== 1 ? 's' : ''}
-            </summary>
-            <ul>
-              {syncFailures.slice(0, 6).map((failure) => (
-                <li key={failure}>{failure}</li>
-              ))}
-            </ul>
-            {syncFailures.length > 6 ? <p>{syncFailures.length - 6} more not shown.</p> : null}
-          </details>
-        ) : null}
-      </div>
-      <button
-        type="button"
-        className="sync-status__dismiss"
-        aria-label="Dismiss sync status"
-        onClick={() => setIsSyncSummaryDismissed(true)}
-      >
-        <X size={16} aria-hidden="true" />
-      </button>
-    </div>
-  ) : null;
-  const syncProgressPercent = syncProgress?.total
-    ? Math.min(100, Math.round(((syncProgress.current ?? 0) / syncProgress.total) * 100))
-    : syncProgress?.status === 'completed'
-      ? 100
-      : 12;
   const isSyncActive = isSyncing || isSyncingHeadlines;
-  const syncProgressTitle = syncProgress?.source
-    ? `Syncing ${syncProgress.source}`
-    : syncProgress?.mode === 'headlines'
-      ? 'Syncing briefing'
-      : 'Syncing articles';
-  const syncProgressPanel = syncProgress && (isSyncing || isSyncingHeadlines) ? (
-    <div className="sync-progress" data-state={syncProgress.status}>
-      <div className="sync-progress__header">
-        <span>{syncProgressTitle}</span>
-        <strong>{syncProgressPercent}%</strong>
-      </div>
-      <p>{syncProgress.message}</p>
-      <div className="sync-progress__track" aria-hidden="true">
-        <span style={{ width: `${syncProgressPercent}%` }} />
-      </div>
-      <div className="sync-progress__meta">
-        <span>{syncProgress.phase.replace(/_/g, ' ')}</span>
-        {syncProgress.total ? (
-          <span>{syncProgress.current ?? 0} of {syncProgress.total}</span>
-        ) : null}
-      </div>
-    </div>
-  ) : null;
-  const syncActivityPanel = isSyncActive ? syncProgressPanel : syncStatus;
   const articleSyncAction = (
     <div className="sync-action" data-state={isSyncing ? 'active' : 'idle'}>
       <span className="sync-action__label">
@@ -607,7 +562,6 @@ export const App = () => {
             description="The latest parsed RSS stories for today, filtered by source category, theme, read state, relevance to you, and overall impact."
             actions={articleSyncAction}
           />
-          {syncActivityPanel}
           <InsightSummary articles={todaysArticles} sources={sources} variant="today" />
           <div className="dashboard-grid">
             <NewsFilters
@@ -673,7 +627,6 @@ export const App = () => {
     if (activeView === 'home') {
       return (
         <>
-          {syncActivityPanel}
           {isLoading ? (
             <div className="loading-panel">Preparing home edition</div>
           ) : (
@@ -698,7 +651,6 @@ export const App = () => {
             description="A compact readout for today's strongest signals."
             actions={headlineSyncAction}
           />
-          {syncActivityPanel}
           {isLoading ? (
             <div className="loading-panel">Preparing brief</div>
           ) : (
@@ -741,7 +693,6 @@ export const App = () => {
               description={`Parsed stories from ${selectedSource.name}, searchable and sortable without mixing in other feeds.`}
               actions={sourceBackAction}
             />
-            {syncingSourceId === selectedSource.id ? syncProgressPanel : null}
             <InsightSummary articles={selectedSourceArticles} sources={[selectedSource]} variant="source" />
             <div className="dashboard-grid">
               <NewsFilters
@@ -856,6 +807,15 @@ export const App = () => {
       user={user}
       onViewChange={handleViewChange}
       onSignOut={handleSignOut}
+      isSyncing={isSyncing}
+      isSyncingHeadlines={isSyncingHeadlines}
+      syncProgress={syncProgress}
+      latestSourceSyncAt={latestSourceSyncAt}
+      lastSyncResult={isSyncResultDismissed ? null : lastSyncResult}
+      syncingSourceName={syncingSourceName}
+      onSync={handleUnifiedSync}
+      onCancel={handleCancel}
+      onDismiss={handleDismiss}
     >
       {renderView()}
     </AppShell>

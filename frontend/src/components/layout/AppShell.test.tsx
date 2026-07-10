@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AppShell } from './AppShell';
 import type { AuthUser } from '../../types/auth';
+import type { FeedSyncResult } from '../../types/news';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -25,6 +26,17 @@ function createProps(overrides: Partial<Parameters<typeof AppShell>[0]> = {}) {
     onViewChange: vi.fn(),
     onSignOut: vi.fn(),
     children: <div data-testid="child">child content</div>,
+    // Sync indicator defaults
+    isSyncing: false,
+    isSyncingHeadlines: false,
+    syncProgress: null,
+    latestSourceSyncAt: null,
+    syncError: null,
+    lastSyncResult: null,
+    syncingSourceName: null,
+    onSync: vi.fn(),
+    onCancel: vi.fn(),
+    onDismiss: vi.fn(),
     ...overrides,
   };
 }
@@ -199,6 +211,122 @@ describe('AppShell', () => {
 
       await user.keyboard('{Escape}');
       expect(container.querySelector('.sidebar')?.className).not.toContain('sidebar--open');
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Sync indicator slot
+  // -----------------------------------------------------------------------
+
+  it('renders the sidebar sync slot', () => {
+    const { container } = render(<AppShell {...createProps()} />);
+    const sidebar = container.querySelector('.sidebar')!;
+    expect(sidebar.querySelector('.sidebar__sync')).toBeInTheDocument();
+  });
+
+  it('renders SyncIndicator inside the sync slot', () => {
+    const { container } = render(<AppShell {...createProps()} />);
+    const slot = container.querySelector('.sidebar__sync')!;
+    expect(slot.querySelector('.sync-indicator')).toBeInTheDocument();
+  });
+
+  it('shows idle state by default with "Never" label', () => {
+    const { container } = render(<AppShell {...createProps()} />);
+    const indicator = container.querySelector('.sidebar__sync .sync-indicator')!;
+    expect(indicator.getAttribute('data-state')).toBe('idle');
+    expect(container.querySelector('.sidebar__sync')!.textContent).toContain('Never');
+  });
+
+  it('shows active state with progress bar when syncing', () => {
+    const { container } = render(
+      <AppShell
+        {...createProps({
+          isSyncing: true,
+          syncProgress: { jobId: 'j1', mode: 'articles', status: 'running', phase: 'crawling', message: 'Crawling', current: 2, total: 5 },
+        })}
+      />,
+    );
+    const indicator = container.querySelector('.sidebar__sync .sync-indicator')!;
+    expect(indicator.getAttribute('data-state')).toBe('active');
+    expect(indicator.querySelector('.sync-indicator__track')).toBeInTheDocument();
+    expect(indicator.querySelector('.sync-indicator__track-fill')).toBeInTheDocument();
+  });
+
+  it('shows complete state with checkmark when lastSyncResult is provided', () => {
+    const resultFixture: FeedSyncResult = {
+      userId: 'u1',
+      sourceCount: 3,
+      discovered: 10,
+      skippedDuplicates: 2,
+      crawled: 8,
+      parsed: 6,
+      persisted: 5,
+      failures: [],
+    };
+    const { container } = render(
+      <AppShell {...createProps({ lastSyncResult: resultFixture })} />,
+    );
+    const indicator = container.querySelector('.sidebar__sync .sync-indicator')!;
+    expect(indicator.getAttribute('data-state')).toBe('complete');
+    expect(indicator.querySelector('.sync-indicator__icon--success')).toBeInTheDocument();
+  });
+
+  it('shows error count badge when sync had failures', () => {
+    const resultFixture: FeedSyncResult = {
+      userId: 'u1',
+      sourceCount: 3,
+      discovered: 10,
+      skippedDuplicates: 2,
+      crawled: 8,
+      parsed: 6,
+      persisted: 5,
+      failures: ['Feed A timed out', 'Feed B unreachable'],
+    };
+    const { container } = render(
+      <AppShell {...createProps({ lastSyncResult: resultFixture })} />,
+    );
+    const indicator = container.querySelector('.sidebar__sync .sync-indicator')!;
+    expect(indicator.getAttribute('data-state')).toBe('complete');
+    expect(indicator.querySelector('.sync-indicator__icon--error')).toBeInTheDocument();
+    expect(indicator.querySelector('.sync-indicator__badge-count')?.textContent).toBe('2');
+  });
+
+  // -----------------------------------------------------------------------
+  // Mobile sync pill
+  // -----------------------------------------------------------------------
+
+  describe('mobile sync pill', () => {
+    it('does NOT render the mobile pill in idle state', () => {
+      const { container } = render(<AppShell {...createProps()} />);
+      expect(container.querySelector('.mobile-sync-pill')).not.toBeInTheDocument();
+    });
+
+    it('renders the mobile pill when isSyncing is true', () => {
+      const { container } = render(
+        <AppShell {...createProps({ isSyncing: true })} />,
+      );
+      const pill = container.querySelector('.mobile-sync-pill');
+      expect(pill).toBeInTheDocument();
+      expect(pill!.querySelector('.sync-indicator')).toBeInTheDocument();
+    });
+
+    it('renders the mobile pill when lastSyncResult is provided (complete state)', () => {
+      const resultFixture: FeedSyncResult = {
+        userId: 'u1',
+        sourceCount: 3,
+        discovered: 10,
+        skippedDuplicates: 2,
+        crawled: 8,
+        parsed: 6,
+        persisted: 5,
+        failures: [],
+      };
+      const { container } = render(
+        <AppShell {...createProps({ lastSyncResult: resultFixture })} />,
+      );
+      const pill = container.querySelector('.mobile-sync-pill');
+      expect(pill).toBeInTheDocument();
+      expect(pill!.querySelector('.sync-indicator')).toBeInTheDocument();
     });
   });
 });

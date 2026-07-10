@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Archive, Home, LayoutList, LogOut, Menu, Newspaper, Settings2, UserCircle, X } from 'lucide-react';
 import type { AuthUser } from '../../types/auth';
+import type { SyncProgressEvent, FeedSyncResult } from '../../types/news';
 import { formatCompactNumber } from '../../utils/formatters';
 import { BrandMark } from '../ui/BrandMark';
+import { SyncIndicator } from './SyncIndicator';
 
 type View = 'home' | 'brief' | 'today' | 'backlog' | 'sources' | 'profile';
 
@@ -16,6 +18,16 @@ interface AppShellProps {
   onViewChange: (view: View) => void;
   onSignOut: () => void;
   children: React.ReactNode;
+  // Sync indicator props
+  isSyncing: boolean;
+  isSyncingHeadlines: boolean;
+  syncProgress: SyncProgressEvent | null;
+  latestSourceSyncAt: string | null;
+  lastSyncResult: FeedSyncResult | null;
+  syncingSourceName: string | null;
+  onSync: () => void;
+  onCancel: () => void;
+  onDismiss: () => void;
 }
 
 export const AppShell = ({
@@ -28,8 +40,18 @@ export const AppShell = ({
   onViewChange,
   onSignOut,
   children,
+  isSyncing,
+  isSyncingHeadlines,
+  syncProgress,
+  latestSourceSyncAt,
+  lastSyncResult,
+  syncingSourceName,
+  onSync,
+  onCancel,
+  onDismiss,
 }: AppShellProps) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobilePillExiting, setMobilePillExiting] = useState(false);
 
   useEffect(() => {
     if (mobileMenuOpen) {
@@ -73,6 +95,26 @@ export const AppShell = ({
     onSignOut();
   };
 
+  const syncIndicatorProps = {
+    isSyncing,
+    isSyncingHeadlines,
+    syncProgress,
+    latestSourceSyncAt,
+    lastSyncResult,
+    syncingSourceName,
+    onSync,
+    onCancel,
+    onDismiss,
+  };
+
+  const handleMobileDismiss = () => {
+    setMobilePillExiting(true);
+    setTimeout(() => {
+      onDismiss();
+      setMobilePillExiting(false);
+    }, 300);
+  };
+
   return (
     <div className="app-shell">
       <div className="mobile-top-bar">
@@ -106,6 +148,18 @@ export const AppShell = ({
         }}
       />
 
+      {(isSyncing || lastSyncResult || mobilePillExiting) && (
+        <div
+          className={`mobile-sync-pill${mobilePillExiting ? ' mobile-sync-pill--exiting' : ''}`}
+          data-testid="mobile-sync-pill"
+        >
+          <SyncIndicator
+            {...syncIndicatorProps}
+            onDismiss={handleMobileDismiss}
+          />
+        </div>
+      )}
+
       <aside
         id="primary-nav"
         className={`sidebar${mobileMenuOpen ? ' sidebar--open' : ''}`}
@@ -120,6 +174,10 @@ export const AppShell = ({
               <span>Signal Desk</span>
               <small>LLM-ranked news</small>
             </div>
+          </div>
+
+          <div className="sidebar__sync">
+            <SyncIndicator {...syncIndicatorProps} />
           </div>
 
           <nav className="sidebar__nav">

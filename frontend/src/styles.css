@@ -3492,3 +3492,363 @@ a {
     min-height: 44px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  SyncIndicator — pill-shaped sync status widget                     */
+/* ------------------------------------------------------------------ */
+
+.sync-indicator {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.sync-indicator[data-state='active'] {
+  border-color: #b9d8d4;
+  background: #f0fbf9;
+}
+
+.sync-indicator[data-state='complete'] {
+  border-color: #a9d7c2;
+  background: #eefaf4;
+}
+
+/* ---- always-visible row ------------------------------------------ */
+
+.sync-indicator__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 12px;
+  cursor: default;
+}
+
+.sync-indicator[data-state='active'] .sync-indicator__row,
+.sync-indicator[data-state='complete'] .sync-indicator__row {
+  cursor: pointer;
+}
+
+/* ---- label ------------------------------------------------------- */
+
+.sync-indicator__label {
+  display: grid;
+  gap: 1px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.sync-indicator__label small {
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.sync-indicator__label--lg {
+  font-size: 0.84rem;
+  padding: 0;
+}
+
+/* ---- progress bar ------------------------------------------------ */
+
+.sync-indicator__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sync-indicator__bar--expanded {
+  padding: 0 12px;
+}
+
+.sync-indicator__track {
+  flex: 1;
+  overflow: hidden;
+  height: 8px;
+  border-radius: 999px;
+  background: #d3e9e5;
+}
+
+.sync-indicator[data-state='active'] .sync-indicator__track {
+  background: #d3e9e5;
+}
+
+.sync-indicator__track-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+  transition: width 180ms ease;
+}
+
+.sync-indicator__pct {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--teal);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ---- completion badge -------------------------------------------- */
+
+.sync-indicator__badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.sync-indicator__icon--success {
+  color: var(--green);
+  flex-shrink: 0;
+}
+
+.sync-indicator__icon--error {
+  color: var(--red);
+  flex-shrink: 0;
+}
+
+.sync-indicator__badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+/* ---- expanded body ----------------------------------------------- */
+
+.sync-indicator__body {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.sync-indicator[data-state='active'] .sync-indicator__body {
+  border-color: #b9d8d4;
+}
+
+.sync-indicator[data-state='complete'] .sync-indicator__body {
+  border-color: #a9d7c2;
+}
+
+/* ---- actions row ------------------------------------------------- */
+
+.sync-indicator__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---- buttons ----------------------------------------------------- */
+
+.sync-indicator__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 12px;
+  background: var(--teal);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+
+.sync-indicator__btn:hover {
+  opacity: 0.88;
+}
+
+.sync-indicator__btn--cancel {
+  background: var(--red);
+}
+
+.sync-indicator__btn--dismiss {
+  background: transparent;
+  color: var(--teal);
+  border: 1.5px solid var(--teal);
+}
+
+/* ---- chevron toggle ---------------------------------------------- */
+
+.sync-indicator__chevron {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+}
+
+.sync-indicator__chevron:hover {
+  opacity: 1;
+}
+
+/* ---- sidebar sync slot ------------------------------------------ */
+
+.sidebar__sync {
+  margin-bottom: 20px;
+}
+
+.sidebar__sync .sync-indicator {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #dbe6dc;
+}
+
+.sidebar__sync .sync-indicator__label {
+  display: block;
+  font-size: 0.82rem;
+  color: #b8c5ba;
+}
+
+.sidebar__sync .sync-indicator__label small {
+  display: block;
+  color: #8a978c;
+  font-size: 0.72rem;
+  margin-top: 2px;
+}
+
+.sidebar__sync .sync-indicator__btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #dbe6dc;
+}
+
+.sidebar__sync .sync-indicator__btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.sidebar__sync .sync-indicator__track {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sidebar__sync .sync-indicator__track-fill {
+  background: var(--teal);
+}
+
+.sidebar__sync .sync-indicator__pct {
+  color: #b8c5ba;
+}
+
+.sidebar__sync .sync-indicator__icon--success {
+  color: #5cb88d;
+}
+
+.sidebar__sync .sync-indicator__icon--error {
+  color: #e0604f;
+}
+
+.sidebar__sync .sync-indicator__badge-count {
+  background: #e0604f;
+}
+
+.sidebar__sync .sync-indicator__body {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.sidebar__sync .sync-indicator__chevron {
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #8a978c;
+}
+
+.sidebar__sync .sync-indicator__chevron:hover {
+  opacity: 1;
+  color: #b8c5ba;
+}
+
+.sidebar__sync .sync-indicator__btn--cancel {
+  background: #e0604f;
+  color: #ffffff;
+}
+
+.sidebar__sync .sync-indicator__btn--cancel:hover {
+  background: #c24a3c;
+}
+
+.sidebar__sync .sync-indicator__btn--dismiss {
+  background: transparent;
+  color: #b8c5ba;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.sidebar__sync .sync-indicator__btn--dismiss:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #dbe6dc;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Mobile sync pill — floating overlay at bottom of viewport          */
+/* ------------------------------------------------------------------ */
+
+@keyframes mobile-sync-slide-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mobile-sync-slide-down {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+.mobile-sync-pill {
+  display: none;
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 100;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+  animation: mobile-sync-slide-up 300ms ease-out;
+}
+
+.mobile-sync-pill--exiting {
+  animation: mobile-sync-slide-down 300ms ease-in forwards;
+}
+
+@media (max-width: 980px) {
+  .mobile-sync-pill {
+    display: block;
+  }
+}
