@@ -82,6 +82,15 @@ const numberOrZero = (value: unknown): number => {
   return Number.isFinite(numberValue) ? Math.max(0, Math.min(100, numberValue)) : 0;
 };
 
+const roundHalfToEven = (n: number): number => {
+  const rounded = Math.round(n);
+  // Banker's rounding: when exactly .5, round to nearest even
+  if (Math.abs(n - rounded) === 0.5) {
+    return rounded % 2 === 0 ? rounded : rounded - 1;
+  }
+  return rounded;
+};
+
 const mapRubricToDisplay = (rubricScore: number): number => {
   const clamped = Math.max(0, Math.min(5, rubricScore));
   if (clamped <= 1) return clamped * 10;
@@ -169,8 +178,20 @@ const calculateScore = (score: StoryScore, scoreInputs?: ScoreInputs): StoryScor
     ...scoreInputs.relevance.themeAlignments.map((alignment) => alignment.score),
     scoreInputs.relevance.userSummaryAlignment.score,
   ];
+
+  const { scale, severity, ripple, stayingPower, surprise, confidence, urgency } = scoreInputs.impact;
+  const weightedImpact = roundHalfToEven(
+    scale.score * 0.25 +
+    severity.score * 0.25 +
+    ripple.score * 0.15 +
+    stayingPower.score * 0.15 +
+    surprise.score * 0.10 +
+    confidence.score * 0.05 +
+    urgency.score * 0.05,
+  );
+
   return {
-    impact: numberOrZero(score.impact),
+    impact: numberOrZero(weightedImpact),
     relevance: relevanceScores.length > 0 ? averageScore(relevanceScores) : numberOrZero(score.relevance),
     novelty: scoreInputs.impact.surprise.score,
     confidence: scoreInputs.impact.confidence.score,

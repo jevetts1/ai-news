@@ -195,11 +195,11 @@ describe('newsApi (real-Supabase path)', () => {
       expect(art.score).toBeDefined();
       // novelty = surprise.score (rubric 2 → display 30)
       // confidence = confidence.score (rubric 5 → display 100)
-      // impact = from raw score.impact = 80
+      // impact = weighted sum: 75*0.25 + 50*0.25 + 75*0.15 + 50*0.15 + 30*0.10 + 100*0.05 + 75*0.05 = 61.75 → 62
       // relevance = average of themeAlignments + userSummaryAlignment = (80+60+70)/3 = 70
       expect(art.score.novelty).toBe(30);
       expect(art.score.confidence).toBe(100);
-      expect(art.score.impact).toBe(80);
+      expect(art.score.impact).toBe(62);
       expect(art.score.relevance).toBe(70);
 
       // scoreInputs normalized (snake_case sub-fields → camelCase via normalizeScoreInputs)
