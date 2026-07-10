@@ -183,28 +183,28 @@ export const SyncIndicator = ({
       case 'active':
         return (
           <div className="sync-indicator__body">
-            <div className="sync-indicator__label sync-indicator__label--lg">
-              {buildActiveLabel(syncingSourceName, isSyncingHeadlines, syncProgress)}
+            <div className="sync-indicator__label-row">
+              <div className="sync-indicator__label sync-indicator__label--lg">
+                {buildActiveLabel(syncingSourceName, isSyncingHeadlines, syncProgress)}
+              </div>
+              <button
+                type="button"
+                className="sync-indicator__btn sync-indicator__btn--cancel-icon"
+                aria-label="Cancel sync"
+                title="Cancel sync"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancel();
+                }}
+              >
+                <XCircle size={14} aria-hidden="true" />
+              </button>
             </div>
             <div className="sync-indicator__bar sync-indicator__bar--expanded">
               <div className="sync-indicator__track" aria-hidden="true">
                 <span className="sync-indicator__track-fill" style={{ width: `${percent}%` }} />
               </div>
               <span className="sync-indicator__pct">{percent}%</span>
-            </div>
-            <div className="sync-indicator__actions">
-              <button
-                type="button"
-                className="sync-indicator__btn sync-indicator__btn--cancel"
-                aria-label="Cancel sync"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCancel();
-                }}
-              >
-                <XCircle size={16} aria-hidden="true" />
-                Cancel
-              </button>
             </div>
           </div>
         );

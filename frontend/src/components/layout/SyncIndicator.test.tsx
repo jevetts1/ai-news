@@ -101,12 +101,12 @@ describe('SyncIndicator', () => {
     // Percentage text
     expect(screen.getByText('25%')).toBeInTheDocument();
     // No label or cancel button
-    expect(screen.queryByText('Cancel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel sync' })).not.toBeInTheDocument();
     expect(screen.queryByText('Syncing articles')).not.toBeInTheDocument();
   });
 
   // 3. Active state (expanded)
-  it('expands to show label and Cancel button when row is clicked', async () => {
+  it('expands to show label and cancel icon button when row is clicked', async () => {
     const syncProgress = buildSyncProgress();
     const user = userEvent.setup();
     const { container } = render(
@@ -117,13 +117,13 @@ describe('SyncIndicator', () => {
     const row = container.querySelector('.sync-indicator__row') as HTMLElement;
     await user.click(row);
 
-    // Now expanded — label and Cancel should appear
+    // Now expanded — label and cancel icon should appear
     expect(screen.getByText('Syncing articles')).toBeInTheDocument();
-    expect(screen.getByText('Cancel')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel sync' })).toBeInTheDocument();
   });
 
   // 4. Active state (cancel action)
-  it('calls onCancel when Cancel button is clicked', async () => {
+  it('calls onCancel when cancel icon button is clicked', async () => {
     const onCancel = vi.fn();
     const syncProgress = buildSyncProgress();
     const user = userEvent.setup();
@@ -133,7 +133,7 @@ describe('SyncIndicator', () => {
 
     // Expand first
     await user.click(container.querySelector('.sync-indicator__row') as HTMLElement);
-    await user.click(screen.getByText('Cancel'));
+    await user.click(screen.getByRole('button', { name: 'Cancel sync' }));
 
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
@@ -148,14 +148,14 @@ describe('SyncIndicator', () => {
 
     // Expand
     await user.click(container.querySelector('.sync-indicator__row') as HTMLElement);
-    expect(screen.getByText('Cancel')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel sync' })).toBeInTheDocument();
 
     // Click chevron to collapse
     const chevron = screen.getByLabelText('Collapse');
     await user.click(chevron);
 
     // Cancel should no longer be visible
-    expect(screen.queryByText('Cancel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel sync' })).not.toBeInTheDocument();
   });
 
   // 6. Active state (per-source label)

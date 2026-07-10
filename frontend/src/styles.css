@@ -3555,6 +3555,12 @@ a {
   padding: 0;
 }
 
+.sync-indicator__label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---- progress bar ------------------------------------------------ */
 
 .sync-indicator__bar {
@@ -3681,16 +3687,6 @@ a {
   opacity: 0.88;
 }
 
-.sync-indicator__btn--cancel {
-  background: transparent;
-  color: var(--red);
-  border: 1.5px solid var(--red);
-}
-
-.sync-indicator__btn--cancel:hover {
-  background: rgba(217, 45, 32, 0.08);
-}
-
 .sync-indicator__btn--icon {
   width: 36px;
   height: 36px;
@@ -3704,6 +3700,27 @@ a {
   background: transparent;
   color: var(--teal);
   border: 1.5px solid var(--teal);
+}
+
+.sync-indicator__btn--cancel-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color 150ms ease, background 150ms ease;
+}
+
+.sync-indicator__btn--cancel-icon:hover {
+  color: #e0604f;
+  background: rgba(224, 96, 79, 0.15);
 }
 
 /* ---- chevron toggle ---------------------------------------------- */
@@ -3801,17 +3818,6 @@ a {
   color: #b8c5ba;
 }
 
-.sidebar__sync .sync-indicator__btn--cancel {
-  background: transparent;
-  color: #e0604f;
-  border-color: rgba(224, 96, 79, 0.5);
-}
-
-.sidebar__sync .sync-indicator__btn--cancel:hover {
-  background: rgba(224, 96, 79, 0.12);
-  border-color: #e0604f;
-}
-
 .sidebar__sync .sync-indicator__btn--dismiss {
   background: transparent;
   color: #b8c5ba;
@@ -3823,10 +3829,14 @@ a {
   color: #dbe6dc;
 }
 
-@media (max-width: 980px) {
-  .sidebar__sync--hidden-mobile {
-    display: none;
-  }
+.sidebar__sync .sync-indicator__btn--cancel-icon {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.sidebar__sync .sync-indicator__btn--cancel-icon:hover {
+  color: #e0604f;
+  background: rgba(224, 96, 79, 0.15);
 }
 
 /* ------------------------------------------------------------------ */

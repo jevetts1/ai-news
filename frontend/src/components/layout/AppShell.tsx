@@ -150,7 +150,7 @@ export const AppShell = ({
         }}
       />
 
-      {(showMobilePill) && (
+      {(showMobilePill && !mobileMenuOpen) && (
         <div
           className={`mobile-sync-pill${mobilePillExiting ? ' mobile-sync-pill--exiting' : ''}`}
           data-testid="mobile-sync-pill"
@@ -178,7 +178,7 @@ export const AppShell = ({
             </div>
           </div>
 
-          <div className={`sidebar__sync${showMobilePill ? ' sidebar__sync--hidden-mobile' : ''}`}>
+          <div className="sidebar__sync">
             <SyncIndicator {...syncIndicatorProps} />
           </div>
 

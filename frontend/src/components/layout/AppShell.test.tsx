@@ -310,6 +310,22 @@ describe('AppShell', () => {
       expect(pill!.querySelector('.sync-indicator')).toBeInTheDocument();
     });
 
+    it('hides the mobile pill when the drawer menu is open', async () => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <AppShell {...createProps({ isSyncing: true })} />,
+      );
+
+      // Pill visible initially
+      expect(container.querySelector('.mobile-sync-pill')).toBeInTheDocument();
+
+      // Open the mobile menu
+      await user.click(screen.getByLabelText('Open navigation menu'));
+
+      // Pill should no longer be visible
+      expect(container.querySelector('.mobile-sync-pill')).not.toBeInTheDocument();
+    });
+
     it('renders the mobile pill when lastSyncResult is provided (complete state)', () => {
       const resultFixture: FeedSyncResult = {
         userId: 'u1',
